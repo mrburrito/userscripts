@@ -23,6 +23,7 @@ Use Outlook’s appearance settings for a dark interface, light messages, and a 
 - **One inbox list.** Go to **Settings → Mail → Message List**. Under **Focused Inbox**, clear **Sort messages into Focused and Other** and select **Save** if prompted. [Microsoft’s Focused Inbox guide](https://support.microsoft.com/en-us/outlook/mail/focused-inbox-for-outlook)
 - **Conversation grouping.** Under **Settings → Mail → Message List → Message organization**, group messages by conversation to keep replies together as threads. You can also use **View → Messages → Conversations**. [Microsoft’s guide to conversation view](https://support.microsoft.com/en-us/outlook/training/organize-email-with-outlook-on-the-web)
 - **Hide attachment previews.** In **Settings → Mail → Message List**, turn off **Show attachment previews** for a more compact message list.
+- **Hide date headers.** In **Settings → Mail → Message List**, turn off **Show date headers** to remove headings such as **Today** and **Yesterday**.
 
 ## Install the unread-folder userscript
 

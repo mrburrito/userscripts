@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.9
+// @version      0.5.10
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -21,6 +21,10 @@
     [aria-label="Unread" i], [aria-label^="Unread " i], [aria-label^="Unread," i],
     [aria-label^="Selected Unread" i], [aria-label^="Collapsed Unread" i], [aria-label^="Expanded Unread" i]
   )`;
+  const readMessageSelector = `${messageRowSelector}[aria-label]:not(${unreadMessageSelector})`;
+  const readMessageAttribute = 'data-outlook-gmail-read-message';
+  const readHeadingAttribute = 'data-outlook-gmail-read-heading';
+  const readMessageHeadings = new WeakMap();
   const folderSelector = '[data-folder-name], [data-folder-id], [role="treeitem"], [title*=" item"], [aria-label*=" item"]';
   const unreadAttribute = 'data-outlook-gmail-unread';
   const hiddenAttribute = 'data-outlook-gmail-hidden-folder';
@@ -254,16 +258,13 @@
       ${messageListSelector} {
         --outlook-gmail-list-text: var(--neutralPrimary, var(--colorNeutralForeground1, CanvasText));
         --outlook-gmail-list-surface: var(--neutralPrimarySurface, var(--colorNeutralBackground1, Canvas));
-        --outlook-gmail-read-heading: color-mix(in srgb, var(--outlook-gmail-list-text), var(--outlook-gmail-list-surface) 24%);
-        --outlook-gmail-read-preview: color-mix(in srgb, var(--outlook-gmail-list-text), var(--outlook-gmail-list-surface) 35%);
+        --outlook-gmail-read-text: color-mix(in srgb, var(--outlook-gmail-list-text), var(--outlook-gmail-list-surface) 35%);
       }
 
       .dark ${messageListSelector} {
         --outlook-gmail-list-surface: #151515;
-        --outlook-gmail-read-heading: #adadad;
-        --outlook-gmail-read-preview: #8e8e8e;
+        --outlook-gmail-read-text: #8e8e8e;
         --outlook-gmail-list-accent: var(--themePrimary, var(--colorBrandForeground1, #479ef5));
-        --outlook-gmail-unread-text: var(--outlook-gmail-read-preview);
       }
 
       .dark ${messageListSelector},
@@ -274,15 +275,6 @@
 
       .dark ${messageRowSelector}${unreadMessageSelector} {
         background-color: #202020 !important;
-        color: var(--outlook-gmail-unread-text);
-        --neutralPrimary: var(--outlook-gmail-unread-text) !important;
-        --neutralPrimaryAlt: var(--outlook-gmail-unread-text) !important;
-        --neutralSecondary: var(--outlook-gmail-unread-text) !important;
-        --colorNeutralForeground1: var(--outlook-gmail-unread-text) !important;
-        --colorNeutralForeground2: var(--outlook-gmail-unread-text) !important;
-        --themePrimary: var(--outlook-gmail-unread-text) !important;
-        --colorBrandForeground1: var(--outlook-gmail-unread-text) !important;
-        --colorCompoundBrandForeground1: var(--outlook-gmail-unread-text) !important;
       }
 
       .dark ${messageRowSelector}:hover {
@@ -291,19 +283,23 @@
 
       .dark ${messageRowSelector}[aria-selected="true"] {
         background-color: color-mix(in srgb, var(--outlook-gmail-list-surface), var(--outlook-gmail-list-accent) 16%) !important;
-        --outlook-gmail-read-heading: #c7c7c7;
-        --outlook-gmail-read-preview: #aaa;
+        --outlook-gmail-read-text: #aaa;
       }
 
-      ${messageRowSelector}[aria-label]:not(${unreadMessageSelector}) {
-        color: var(--outlook-gmail-read-heading);
-        --neutralPrimary: var(--outlook-gmail-read-heading) !important;
-        --neutralPrimaryAlt: var(--outlook-gmail-read-heading) !important;
-        --neutralSecondary: var(--outlook-gmail-read-preview) !important;
-        --neutralTertiary: var(--outlook-gmail-read-preview) !important;
-        --colorNeutralForeground1: var(--outlook-gmail-read-heading) !important;
-        --colorNeutralForeground2: var(--outlook-gmail-read-preview) !important;
-        --colorNeutralForeground3: var(--outlook-gmail-read-preview) !important;
+      ${readMessageSelector}[${readMessageAttribute}] {
+        color: var(--outlook-gmail-read-text);
+        --neutralPrimary: var(--outlook-gmail-read-text) !important;
+        --neutralPrimaryAlt: var(--outlook-gmail-read-text) !important;
+        --neutralSecondary: var(--outlook-gmail-read-text) !important;
+        --neutralTertiary: var(--outlook-gmail-read-text) !important;
+        --colorNeutralForeground1: var(--outlook-gmail-read-text) !important;
+        --colorNeutralForeground2: var(--outlook-gmail-read-text) !important;
+        --colorNeutralForeground3: var(--outlook-gmail-read-text) !important;
+      }
+
+      ${readMessageSelector}[${readMessageAttribute}] [${readHeadingAttribute}] {
+        color: var(--outlook-gmail-read-text) !important;
+        font-weight: 600 !important;
       }
     }
 
@@ -313,6 +309,30 @@
     }
   `;
   document.head.append(style);
+
+  function updateReadMessageHeadings() {
+    for (const row of document.querySelectorAll(readMessageSelector)) {
+      const label = row.getAttribute('aria-label');
+      const previous = readMessageHeadings.get(row);
+      if (previous?.label === label && previous.headings.length === 2 && previous.headings.every(heading => row.contains(heading))) continue;
+
+      row.removeAttribute(readMessageAttribute);
+      for (const heading of previous?.headings || []) heading.removeAttribute(readHeadingAttribute);
+      const nativeColor = getComputedStyle(row).color;
+      const text = [...row.querySelectorAll('span, div')].filter(element => {
+        if (element.closest('button, [role="button"], [role="checkbox"], time, svg')) return false;
+        const ownText = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE)
+          .map(node => node.textContent).join('').trim();
+        return ownText && !/^(?:\S+\s+)?\d{1,2}:\d{2}(?:\s*[ap]m)?$/i.test(ownText) && element.getBoundingClientRect().height > 2;
+      });
+      // Outlook renders the sender and subject before the preview, using its primary text color.
+      const primary = text.filter(element => getComputedStyle(element).color === nativeColor);
+      const headings = (primary.length >= 2 ? primary : text).slice(0, 2);
+      for (const heading of headings) heading.setAttribute(readHeadingAttribute, '');
+      readMessageHeadings.set(row, { label, headings });
+      row.setAttribute(readMessageAttribute, '');
+    }
+  }
 
   function readFolder(row) {
     const details = [row.getAttribute('aria-label'), row.getAttribute('title')]
@@ -953,6 +973,7 @@
   function update() {
     scheduled = false;
     document.querySelectorAll(navigationSelector).forEach(updateFolders);
+    updateReadMessageHeadings();
     updateFolderMenu();
   }
 

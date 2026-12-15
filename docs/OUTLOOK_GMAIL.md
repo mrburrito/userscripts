@@ -39,7 +39,7 @@ For Gmail keyboard shortcuts, open **Settings → General → Accessibility**. U
 
 Follow the [Safari Userscripts setup](../README.md#set-up-safari-on-macos) and keep `outlook-gmail.user.js` directly in `scripts/`. Open Outlook on the web, confirm **Outlook Web Gmail tweaks** is enabled in the Userscripts popup, and reload the page.
 
-The script softens the dividers between messages and hides the **From**, **Subject**, and **Received** column headers. Use the sort and filter controls above the message list. Read messages use gray text with a more muted preview. In dark mode, the message list uses a near-black background with a slightly lighter shade for unread rows. Unread senders and subjects use the same gray as previews and stay bold.
+The script softens the dividers between messages and hides the **From**, **Subject**, and **Received** column headers. Use the sort and filter controls above the message list. Read senders and subjects use the same gray as their previews, with a heavier font weight. Unread messages use Outlook’s theme accent. In dark mode, the list uses a near-black background with a slightly lighter shade for unread rows.
 
 The script bolds unread folders and collapsed parents with unread descendants. It can highlight a collapsed parent on first load when Outlook’s local folder cache contains a matching record. If the cache is unavailable or a folder can’t be matched, expand that branch once so the script can learn its current unread state. The script currently recognizes English Outlook folder and column labels.
 

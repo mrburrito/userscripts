@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.10
+// @version      0.5.11
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -22,6 +22,7 @@
     [aria-label^="Selected Unread" i], [aria-label^="Collapsed Unread" i], [aria-label^="Expanded Unread" i]
   )`;
   const readMessageSelector = `${messageRowSelector}[aria-label]:not(${unreadMessageSelector})`;
+  const messageControls = ':is(button, a, [role="button"], [role="link"], [role="checkbox"], .fui-Tag, .fui-Badge, .fui-Avatar, svg)';
   const readMessageAttribute = 'data-outlook-gmail-read-message';
   const readHeadingAttribute = 'data-outlook-gmail-read-heading';
   const readMessageHeadings = new WeakMap();
@@ -297,8 +298,12 @@
         --colorNeutralForeground3: var(--outlook-gmail-read-text) !important;
       }
 
-      ${readMessageSelector}[${readMessageAttribute}] [${readHeadingAttribute}] {
+      ${readMessageSelector}[${readMessageAttribute}]
+      :is(span, div):not(${messageControls}, ${messageControls} *) {
         color: var(--outlook-gmail-read-text) !important;
+      }
+
+      ${readMessageSelector}[${readMessageAttribute}] [${readHeadingAttribute}] {
         font-weight: 600 !important;
       }
     }

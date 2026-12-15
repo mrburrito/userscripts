@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.13
+// @version      0.5.14
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -27,6 +27,8 @@
   const readHeadingAttribute = 'data-outlook-gmail-read-heading';
   const readMessageHeadings = new WeakMap();
   const unreadPreviewSamples = new WeakMap();
+  const messageRowRevisions = new WeakMap();
+  const messagePresentationAttributes = new Set(['class', 'style', 'hidden', 'aria-hidden']);
   const folderSelector = '[data-folder-name], [data-folder-id], [role="treeitem"], [title*=" item"], [aria-label*=" item"]';
   const unreadAttribute = 'data-outlook-gmail-unread';
   const hiddenAttribute = 'data-outlook-gmail-hidden-folder';
@@ -354,6 +356,7 @@
       let sample = unreadPreviewSamples.get(list);
       if (!sample || !list.contains(sample.row) || !sample.row.contains(sample.element) ||
         sample.row.getAttribute('aria-label') !== sample.label ||
+        messageRowRevisions.get(sample.row) !== sample.revision ||
         sample.row.getAttribute('aria-selected') === 'true') {
         sample = undefined;
         const rows = list.querySelectorAll(`[role="option"][data-focusable-row]${unreadMessageSelector}:not([aria-selected="true"])`);
@@ -361,7 +364,7 @@
           const label = row.getAttribute('aria-label');
           const preview = trailingMessagePreview(messageText(row), label);
           if (!preview) continue;
-          sample = { row, label, element: preview.element };
+          sample = { row, label, element: preview.element, revision: messageRowRevisions.get(row) };
           break;
         }
         unreadPreviewSamples.set(list, sample);
@@ -377,8 +380,10 @@
   function updateReadMessageHeadings() {
     for (const row of document.querySelectorAll(readMessageSelector)) {
       const label = row.getAttribute('aria-label');
+      const revision = messageRowRevisions.get(row);
       const previous = readMessageHeadings.get(row);
-      if (previous?.label === label && previous.headings.length === 2 && previous.headings.every(heading => row.contains(heading))) continue;
+      if (previous?.label === label && previous.revision === revision && previous.headings.length === 2 &&
+        previous.headings.every(heading => row.contains(heading))) continue;
 
       row.removeAttribute(readMessageAttribute);
       for (const heading of previous?.headings || []) heading.removeAttribute(readHeadingAttribute);
@@ -388,7 +393,7 @@
         .sort((left, right) => rowText.indexOf(left.text) - rowText.indexOf(right.text));
       const headings = (namedParts.length >= 2 ? namedParts : parts).slice(0, 2).map(({ element }) => element);
       for (const heading of headings) heading.setAttribute(readHeadingAttribute, '');
-      readMessageHeadings.set(row, { label, headings });
+      readMessageHeadings.set(row, { label, revision, headings });
       row.setAttribute(readMessageAttribute, '');
     }
   }
@@ -1043,12 +1048,28 @@
     requestAnimationFrame(update);
   }
 
-  new MutationObserver(scheduleUpdate).observe(document.body, {
+  function updateAfterMutations(mutations) {
+    let needsUpdate = false;
+    for (const mutation of mutations) {
+      const element = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+      const row = element?.closest(messageRowSelector);
+      if (row) {
+        // Outlook can change a subject's visibility after updating the row's accessible name.
+        messageRowRevisions.set(row, (messageRowRevisions.get(row) || 0) + 1);
+        needsUpdate = true;
+      } else if (!messagePresentationAttributes.has(mutation.attributeName)) {
+        needsUpdate = true;
+      }
+    }
+    if (needsUpdate) scheduleUpdate();
+  }
+
+  new MutationObserver(updateAfterMutations).observe(document.body, {
     subtree: true,
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ['title', 'aria-label', 'aria-expanded', 'aria-selected', 'aria-level', 'data-folder-id'],
+    attributeFilter: ['title', 'aria-label', 'aria-expanded', 'aria-selected', 'aria-level', 'data-folder-id', ...messagePresentationAttributes],
   });
   const themeObserver = new MutationObserver(scheduleUpdate);
   for (const root of [document.documentElement, document.body]) {

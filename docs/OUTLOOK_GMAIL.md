@@ -20,8 +20,9 @@ Use Outlook’s appearance settings for a dark interface, light messages, and a 
 ## Optional Gmail-like behavior
 
 - **Gmail keyboard shortcuts.** Select **Settings → General → Accessibility → Keyboard shortcuts → Gmail**, then select **Save**. Press `Shift`+`?` in Outlook to see the available shortcuts. [Microsoft’s keyboard shortcuts guide](https://support.microsoft.com/en-us/accessibility/outlook/keyboard-shortcuts-for-outlook)
-- **Conversation grouping.** Under **View → Messages → Conversations**, enable grouping to keep replies together as threads. [Microsoft’s guide to conversation view](https://support.microsoft.com/en-us/outlook/training/organize-email-with-outlook-on-the-web)
-- **One inbox list.** If you prefer a single list, turn off **Focused Inbox** under **Settings → Mail → Layout**. [Microsoft’s guide to mailbox layout](https://support.microsoft.com/en-us/outlook/change-the-look-of-your-mailbox-in-outlook-com-and-outlook-on-the-web)
+- **One inbox list.** Go to **Settings → Mail → Message List**. Under **Focused Inbox**, clear **Sort messages into Focused and Other** and select **Save** if prompted. [Microsoft’s Focused Inbox guide](https://support.microsoft.com/en-us/outlook/mail/focused-inbox-for-outlook)
+- **Conversation grouping.** Under **Settings → Mail → Message List → Message organization**, group messages by conversation to keep replies together as threads. You can also use **View → Messages → Conversations**. [Microsoft’s guide to conversation view](https://support.microsoft.com/en-us/outlook/training/organize-email-with-outlook-on-the-web)
+- **Hide attachment previews.** In **Settings → Mail → Message List**, turn off **Show attachment previews** for a more compact message list.
 
 ## Install the unread-folder userscript
 

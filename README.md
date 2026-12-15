@@ -9,17 +9,13 @@ Website customizations for Safari's [Userscripts extension](https://apps.apple.c
 3. Close any Userscripts editor tabs and extension popups, then open the Userscripts macOS app and use **Set Userscripts Directory** to select this repository's `scripts/` folder.
 4. Add scripts to that folder, visit a matching website, and check Safari's Userscripts popup to enable the script and script injection. Reload the page after changes.
 
-The folder starts empty. Templates live outside it so examples do not appear as installed scripts. Once configured, edits to files in `scripts/` are edits to the extension's script files; no copying or bundling is needed. Edits, renames, and deletions made through the extension also affect these files, so review `git diff` before committing.
+Templates live outside `scripts/` so examples do not appear as installed scripts. Once configured, changes to files in `scripts/` are reflected in the extension without copying or bundling. Edits, renames, and deletions made through the extension also affect these files, so review `git diff` before committing.
 
 On iPhone or iPad, select a folder accessible through Files in the Userscripts app, place the desired `.user.js` files there, and enable the extension and website permissions in Safari. A Mac checkout is not automatically available on other devices. See the [official setup and directory documentation](https://github.com/quoid/userscripts#usage) for syncing options.
 
 ## Outlook Web Gmail tweaks
 
-[Outlook Web Gmail tweaks](scripts/outlook-gmail.user.js) bolds unread folders. Dark Outlook adds a muted green accent to unread folder names, inspired by Gmail’s Terminal theme.
-
-For a dark Outlook interface with light messages, turn on Dark mode in Outlook and select **View → Light Reading Pane** if your ribbon offers it. Outlook handles the message background and text colors together. You can also use **Turn on the lights** on an open message. [Microsoft’s dark mode guide](https://support.microsoft.com/en-us/outlook/mail/dark-mode-in-outlook)
-
-Collapsed folders can highlight on first load using Outlook’s local folder cache. The script reads the cache while the tab is visible and uses rendered unread counts when Outlook exposes them. If the cache is unavailable or a folder can’t be matched, the script uses the last unread state it saw in that branch. Folder count detection currently uses Outlook’s English labels.
+[Outlook Web Gmail tweaks](scripts/outlook-gmail.user.js) bolds unread folders. See the [Outlook Web setup guide](docs/OUTLOOK_GMAIL.md) for the Terminal-inspired theme and Gmail-like layout.
 
 ## Add a script
 

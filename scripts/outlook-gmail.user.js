@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.4
+// @version      0.5.5
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -201,8 +201,8 @@
 
     .outlook-gmail-visibility-chevron:empty::after {
       content: '';
-      width: 6px;
-      height: 6px;
+      width: 7px;
+      height: 7px;
       border: solid currentColor;
       border-width: 1.25px 1.25px 0 0;
       transform: rotate(45deg);
@@ -596,16 +596,47 @@
     alignVisibilityIcons(group, nativeLabel, nativeItem, colorLabel?.closest(itemSelector));
   }
 
+  function renderedLabelBounds(label) {
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = node.textContent.search(/\S/);
+      if (start < 0) continue;
+      range.setStart(node, start);
+      range.setEnd(node, node.textContent.trimEnd().length);
+      const bounds = range.getBoundingClientRect();
+      if (bounds.width > 0) return bounds;
+    }
+    return label.getBoundingClientRect();
+  }
+
+  function renderedMenuChevron(item, rtl) {
+    if (!item) return;
+    const bounds = item.getBoundingClientRect();
+    const slot = item.querySelector('.fui-MenuItem__submenuIndicator, .ms-ContextualMenu-submenuIcon');
+    const icons = slot ? [slot, ...slot.querySelectorAll('svg')] : [...item.querySelectorAll('svg')];
+    // Outlook builds can render the same chevron without Fluent's named slot.
+    for (const svg of icons.reverse()) {
+      if (!svg.matches('svg')) continue;
+      const rect = svg.getBoundingClientRect();
+      const endGap = rtl ? rect.left - bounds.left : bounds.right - rect.right;
+      const { visibility, opacity } = getComputedStyle(svg);
+      if (rect.width > 0 && rect.height > 0 && visibility === 'visible' && opacity !== '0' &&
+        (slot || (endGap >= 0 && endGap <= 32 && rect.width <= 24))) {
+        return { svg, rect };
+      }
+    }
+  }
+
   function alignVisibilityIcons(group, label, item, colorItem) {
     const trigger = group.firstElementChild;
     const bounds = trigger.getBoundingClientRect();
     const rtl = getComputedStyle(trigger).direction === 'rtl';
-    const text = label.getBoundingClientRect();
+    const text = renderedLabelBounds(label);
     const iconSelector = '.fui-MenuItem__icon, .ms-ContextualMenu-icon';
     const icon = (colorItem?.querySelector(iconSelector) || item.querySelector(iconSelector))?.getBoundingClientRect();
-    const indicator = item.querySelector('.fui-MenuItem__submenuIndicator, .ms-ContextualMenu-submenuIcon');
-    const nativeChevron = indicator?.querySelector('svg') || (indicator?.matches('svg') ? indicator : null);
-    const arrow = (nativeChevron || indicator)?.getBoundingClientRect();
+    const nativeChevron = renderedMenuChevron(item, rtl) || renderedMenuChevron(colorItem, rtl);
+    const arrow = nativeChevron?.rect;
 
     const labelStart = rtl ? bounds.right - text.right : text.left - bounds.left;
     const iconCenter = icon && (rtl ? bounds.right - icon.right : icon.left - bounds.left) + icon.width / 2;
@@ -615,14 +646,14 @@
     if (arrowCenter >= 5) trigger.style.setProperty('--visibility-chevron-center', `${arrowCenter}px`);
 
     const chevron = trigger.querySelector('.outlook-gmail-visibility-chevron');
-    if (!nativeChevron || !arrow.width || !arrow.height || visibilityChevrons.get(chevron) === nativeChevron) return;
-    const copy = nativeChevron.cloneNode(true);
+    if (!nativeChevron || visibilityChevrons.get(chevron) === nativeChevron.svg) return;
+    const copy = nativeChevron.svg.cloneNode(true);
     copy.removeAttribute('id');
     for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
     copy.style.width = `${arrow.width}px`;
     copy.style.height = `${arrow.height}px`;
     chevron.replaceChildren(copy);
-    visibilityChevrons.set(chevron, nativeChevron);
+    visibilityChevrons.set(chevron, nativeChevron.svg);
   }
 
   function rememberFolderMenu(event) {

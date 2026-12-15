@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.17
+// @version      0.5.18
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -20,7 +20,7 @@
   const messageStateAttribute = 'data-outlook-gmail-message-state';
   const unreadMessageSelector = `[${messageStateAttribute}="unread"]`;
   const readMessageSelector = `${messageRowSelector}[${messageStateAttribute}="read"]`;
-  const messageStatusPrefix = /^(unread|read|external sender|collapsed|expanded|selected|flagged|pinned|has attachments)(?:[\s,:;-]+|$)/i;
+  const messageStatusPrefix = /^(unread|read|external sender|collapsed|expanded|selected|flagged|pinned|has attachments|replied)(?:[\s,:;-]+|$)/i;
   const markAsRead = ':is(button, [role="button"]):is([aria-label="Mark as read" i], [title="Mark as read" i])';
   const markAsUnread = ':is(button, [role="button"]):is([aria-label="Mark as unread" i], [title="Mark as unread" i])';
   const messageControls = ':is(button, a, [role="button"], [role="link"], [role="checkbox"], .fui-Tag, .fui-Badge, .fui-Avatar, svg)';

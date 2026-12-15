@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.7
+// @version      0.5.8
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -15,7 +15,12 @@
   'use strict';
 
   const navigationSelector = '[aria-label="Navigation pane"]';
-  const messageRowSelector = '[data-app-section="MessageList"] [role="option"][data-focusable-row]';
+  const messageListSelector = '[data-app-section="MessageList"]';
+  const messageRowSelector = `${messageListSelector} [role="option"][data-focusable-row]`;
+  const unreadMessageSelector = `:is(
+    [aria-label="Unread" i], [aria-label^="Unread " i], [aria-label^="Unread," i],
+    [aria-label^="Selected Unread" i], [aria-label^="Collapsed Unread" i], [aria-label^="Expanded Unread" i]
+  )`;
   const folderSelector = '[data-folder-name], [data-folder-id], [role="treeitem"], [title*=" item"], [aria-label*=" item"]';
   const unreadAttribute = 'data-outlook-gmail-unread';
   const hiddenAttribute = 'data-outlook-gmail-hidden-folder';
@@ -246,17 +251,40 @@
     }
 
     @media (forced-colors: none) {
-      [data-app-section="MessageList"] {
+      ${messageListSelector} {
         --outlook-gmail-list-text: var(--neutralPrimary, var(--colorNeutralForeground1, CanvasText));
         --outlook-gmail-list-surface: var(--neutralPrimarySurface, var(--colorNeutralBackground1, Canvas));
         --outlook-gmail-read-heading: color-mix(in srgb, var(--outlook-gmail-list-text), var(--outlook-gmail-list-surface) 24%);
         --outlook-gmail-read-preview: color-mix(in srgb, var(--outlook-gmail-list-text), var(--outlook-gmail-list-surface) 35%);
       }
 
-      ${messageRowSelector}[aria-label]:not(:is(
-        [aria-label="Unread" i], [aria-label^="Unread " i], [aria-label^="Unread," i],
-        [aria-label^="Selected Unread" i], [aria-label^="Collapsed Unread" i], [aria-label^="Expanded Unread" i]
-      )) {
+      .dark ${messageListSelector} {
+        --outlook-gmail-list-surface: #151515;
+        --outlook-gmail-read-heading: #adadad;
+        --outlook-gmail-read-preview: #8e8e8e;
+      }
+
+      .dark ${messageListSelector},
+      .dark ${messageListSelector} :is([role="complementary"], [role="listbox"]),
+      .dark ${messageRowSelector} {
+        background-color: var(--outlook-gmail-list-surface) !important;
+      }
+
+      .dark ${messageRowSelector}${unreadMessageSelector} {
+        background-color: #202020 !important;
+      }
+
+      .dark ${messageRowSelector}:hover {
+        background-color: #262626 !important;
+      }
+
+      .dark ${messageRowSelector}[aria-selected="true"] {
+        background-color: color-mix(in srgb, var(--outlook-gmail-list-surface), var(--themePrimary, var(--colorBrandForeground1, #479ef5)) 16%) !important;
+        --outlook-gmail-read-heading: #c7c7c7;
+        --outlook-gmail-read-preview: #aaa;
+      }
+
+      ${messageRowSelector}[aria-label]:not(${unreadMessageSelector}) {
         color: var(--outlook-gmail-read-heading);
         --neutralPrimary: var(--outlook-gmail-read-heading) !important;
         --neutralPrimaryAlt: var(--outlook-gmail-read-heading) !important;

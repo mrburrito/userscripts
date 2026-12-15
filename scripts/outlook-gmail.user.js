@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.18
+// @version      0.5.21
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -16,6 +16,11 @@
 
   const navigationSelector = '[aria-label="Navigation pane"]';
   const messageListSelector = '[data-app-section="MessageList"]';
+  const darkMessageListAttribute = 'data-outlook-gmail-dark-message-list';
+  const sortMenuSelector = '[role="menu"]:has([role="menuitemradio"][name="sortColumn"])';
+  const columnHeadersStorageKey = 'outlook-gmail.show-column-headers';
+  const showColumnHeadersAttribute = 'data-outlook-gmail-show-column-headers';
+  const columnHeadersOption = 'data-outlook-gmail-column-headers-option';
   const messageRowSelector = `${messageListSelector} [role="option"][data-focusable-row]`;
   const messageStateAttribute = 'data-outlook-gmail-message-state';
   const unreadMessageSelector = `[${messageStateAttribute}="unread"]`;
@@ -44,6 +49,7 @@
   const cachedFolders = new Map();
   const cachedFoldersByName = new Map();
   const cachedChildren = new Map();
+  const cachedMailboxes = new Set();
   const observedUnread = new Map();
   let visibility = new Map();
 
@@ -262,32 +268,38 @@
 
     @media (forced-colors: none) {
       ${messageListSelector} {
-        --outlook-gmail-list-surface: var(--neutralPrimarySurface, var(--colorNeutralBackground1, Canvas));
-        --outlook-gmail-read-heading-color: var(--outlook-gmail-unread-preview, var(--neutralSecondary, var(--colorNeutralForeground2, #606060)));
-        --outlook-gmail-read-preview-color: color-mix(in srgb, var(--outlook-gmail-read-heading-color), var(--outlook-gmail-list-surface) 16%);
+        --outlook-gmail-list-surface: #fff;
+        --outlook-gmail-unread-surface: #f6f8fc;
+        --outlook-gmail-hover-surface: #eef2f7;
+        --outlook-gmail-list-accent: var(--themePrimary, var(--colorBrandForeground1, #0f6cbd));
+        --outlook-gmail-read-heading-color: var(--outlook-gmail-unread-preview, #5f6368);
+        --outlook-gmail-read-preview-color: color-mix(in srgb, var(--outlook-gmail-read-heading-color), var(--outlook-gmail-list-surface) 10%);
       }
 
-      .dark ${messageListSelector} {
+      ${messageListSelector}[${darkMessageListAttribute}] {
         --outlook-gmail-list-surface: #151515;
+        --outlook-gmail-unread-surface: #202020;
+        --outlook-gmail-hover-surface: #262626;
         --outlook-gmail-read-heading-color: var(--outlook-gmail-unread-preview, #a6a6a6);
+        --outlook-gmail-read-preview-color: color-mix(in srgb, var(--outlook-gmail-read-heading-color), var(--outlook-gmail-list-surface) 16%);
         --outlook-gmail-list-accent: var(--themePrimary, var(--colorBrandForeground1, #479ef5));
       }
 
-      .dark ${messageListSelector},
-      .dark ${messageListSelector} :is([role="complementary"], [role="listbox"]),
-      .dark ${messageRowSelector} {
+      ${messageListSelector},
+      ${messageListSelector} :is([role="complementary"], [role="listbox"]),
+      ${messageRowSelector} {
         background-color: var(--outlook-gmail-list-surface) !important;
       }
 
-      .dark ${messageRowSelector}${unreadMessageSelector} {
-        background-color: #202020 !important;
+      ${messageRowSelector}${unreadMessageSelector} {
+        background-color: var(--outlook-gmail-unread-surface) !important;
       }
 
-      .dark ${messageRowSelector}:hover {
-        background-color: #262626 !important;
+      ${messageRowSelector}:hover {
+        background-color: var(--outlook-gmail-hover-surface) !important;
       }
 
-      .dark ${messageRowSelector}[aria-selected="true"] {
+      ${messageRowSelector}[aria-selected="true"] {
         background-color: color-mix(in srgb, var(--outlook-gmail-list-surface), var(--outlook-gmail-list-accent) 16%) !important;
       }
 
@@ -303,12 +315,78 @@
       }
     }
 
-    [data-app-section="MessageList"]
+    :root:not([${showColumnHeadersAttribute}]) ${messageListSelector}
     div:has(> button[aria-label="Sort message list by From" i]):has(> button[aria-label="Sort message list by Subject" i]):has(> button[aria-label="Sort message list by Received" i]) {
       display: none !important;
     }
+
+    [${columnHeadersOption}][aria-checked="false"] .fui-MenuItem__checkmark {
+      visibility: hidden;
+    }
   `;
+  restoreColumnHeaders();
   document.head.append(style);
+
+  function restoreColumnHeaders() {
+    try {
+      setColumnHeaders(localStorage.getItem(columnHeadersStorageKey) === 'true');
+    } catch {
+      // Keep the current preference if browser storage is unavailable.
+    }
+  }
+
+  function setColumnHeaders(visible) {
+    document.documentElement.toggleAttribute(showColumnHeadersAttribute, visible);
+    for (const option of document.querySelectorAll(`[${columnHeadersOption}]`)) {
+      option.setAttribute('aria-checked', String(visible));
+    }
+  }
+
+  function updateSortMenu() {
+    for (const menu of document.querySelectorAll(sortMenuSelector)) {
+      if (menu.querySelector(`[${columnHeadersOption}]`)) continue;
+      const groups = menu.querySelectorAll(':scope > .fui-MenuGroup');
+      const lastGroup = [...groups].at(-1);
+      const divider = menu.querySelector(':scope > .fui-MenuDivider');
+      const headingTemplate = lastGroup?.querySelector(':scope > .fui-MenuGroupHeader');
+      const template = menu.querySelector('[role="menuitemradio"][aria-checked="true"]');
+      if (!divider || !headingTemplate || !template?.querySelector('.fui-MenuItem__content')) continue;
+
+      const heading = headingTemplate.cloneNode(false);
+      heading.id = `${headingTemplate.id}-outlook-gmail-show`;
+      heading.textContent = 'Show';
+      const section = document.createElement('div');
+      section.className = lastGroup.className;
+      section.setAttribute('role', 'group');
+      section.setAttribute('aria-labelledby', heading.id);
+      const option = template.cloneNode(true);
+      option.removeAttribute('id');
+      option.removeAttribute('name');
+      option.removeAttribute('title');
+      option.setAttribute('role', 'menuitemcheckbox');
+      option.setAttribute(columnHeadersOption, '');
+      option.setAttribute('aria-checked', String(document.documentElement.hasAttribute(showColumnHeadersAttribute)));
+      option.querySelector('.fui-MenuItem__content').textContent = 'Column Headers';
+      option.addEventListener('click', event => {
+        event.stopPropagation();
+        const visible = !document.documentElement.hasAttribute(showColumnHeadersAttribute);
+        setColumnHeaders(visible);
+        try {
+          localStorage.setItem(columnHeadersStorageKey, String(visible));
+        } catch {
+          // The checkbox remains usable while the page is open.
+        }
+      });
+      option.addEventListener('keydown', event => {
+        if (event.key !== ' ' && event.key !== 'Enter') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) option.click();
+      });
+      section.append(heading, option);
+      lastGroup.after(divider.cloneNode(false), section);
+    }
+  }
 
   function messageDetails(label) {
     let name = label.trim().replace(/\s+/g, ' ');
@@ -372,8 +450,26 @@
     return parts.slice(2).findLast(({ text }) => content.endsWith(` ${text}`));
   }
 
-  function updateUnreadPreviewColors() {
+  function isDarkMessageList(list) {
+    const css = getComputedStyle(list);
+    // Outlook may leave the .dark class on the page while applying its light palette.
+    for (const token of ['--neutralPrimarySurface', '--colorNeutralBackground1']) {
+      const color = css.getPropertyValue(token).trim();
+      const hex = color.match(/^#([\da-f]{3}|[\da-f]{6})$/i)?.[1];
+      const rgb = hex
+        ? (hex.length === 3 ? [...hex].map(digit => digit.repeat(2)) : hex.match(/../g)).map(channel => parseInt(channel, 16))
+        : color.match(/^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?=\s*[,/)])/i)?.slice(1).map(Number);
+      if (!rgb) continue;
+      const [red, green, blue] = rgb;
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 128;
+    }
+    if (css.colorScheme === 'light' || css.colorScheme === 'dark') return css.colorScheme === 'dark';
+    return Boolean(list.closest('.dark'));
+  }
+
+  function updateMessageListAppearance() {
     for (const list of document.querySelectorAll(messageListSelector)) {
+      list.toggleAttribute(darkMessageListAttribute, isDarkMessageList(list));
       let sample = unreadPreviewSamples.get(list);
       if (!sample || !list.contains(sample.row) || !sample.row.contains(sample.element) ||
         sample.row.getAttribute('aria-label') !== sample.label ||
@@ -484,17 +580,22 @@
     return tree.getAttribute('aria-label')?.trim() || document.getElementById(labelId)?.textContent.trim() || '';
   }
 
-  function matchCachedFolder(folder, parent, tree) {
+  function mailboxScope(tree) {
+    const scope = treeLabel(tree).toLowerCase();
+    return /^\S+@\S+$/.test(scope) ? scope : '';
+  }
+
+  function matchCachedFolder(folder, parent, tree, singleMailbox) {
     const id = folder.row.getAttribute('data-folder-id');
     if (cachedFolders.has(id)) return cachedFolders.get(id);
 
-    const scope = treeLabel(tree).toLowerCase();
-    const mailbox = /^\S+@\S+$/.test(scope) ? scope : '';
-    const matches = (cachedFoldersByName.get(folder.name.toLowerCase()) || []).filter(candidate =>
-      (!parent?.cachedFolder || candidate.parentId === parent.cachedFolder.id) &&
-      (!mailbox || !candidate.mailbox || mailbox === candidate.mailbox)
-    );
+    const candidates = (cachedFoldersByName.get(folder.name.toLowerCase()) || []).filter(candidate =>
+      !parent?.cachedFolder || candidate.parentId === parent.cachedFolder.id);
+    const mailbox = mailboxScope(tree);
+    const matches = candidates.filter(candidate => !mailbox || !candidate.mailbox || mailbox === candidate.mailbox);
     if (matches.length === 1) return matches[0];
+    // The sidebar can use a sign-in address while the cache uses the mailbox's primary address.
+    if (!matches.length && singleMailbox && candidates.length === 1) return candidates[0];
   }
 
   function updateFolderVisibility(navigation, folders) {
@@ -658,6 +759,9 @@
 
   function updateFolders(navigation) {
     const folders = Array.from(navigation.querySelectorAll(folderSelector), readFolder).filter(Boolean);
+    const mailboxes = new Set([navigation, ...navigation.querySelectorAll('[role="tree"], [role="group"]:is([aria-label], [aria-labelledby])')]
+      .map(mailboxScope).filter(Boolean));
+    const singleMailbox = mailboxes.size === 1 && cachedMailboxes.size === 1;
     const rows = new Map(folders.map(folder => [folder.row, folder]));
     const ancestors = [];
     let tree;
@@ -692,7 +796,7 @@
       folder.explicitVisibility = visibility.get(folder.key);
       folder.visibility = folder.explicitVisibility || inherited;
       folderKeys.set(folder.row, { key: folder.key, inherited: parent ? inherited : null });
-      folder.cachedFolder = matchCachedFolder(folder, parent, tree);
+      folder.cachedFolder = matchCachedFolder(folder, parent, tree, singleMailbox);
       ancestors.push(folder);
     }
 
@@ -1052,6 +1156,7 @@
       cachedFolders.clear();
       cachedFoldersByName.clear();
       cachedChildren.clear();
+      cachedMailboxes.clear();
       for (const record of records.flat()) {
         if (typeof record?.id !== 'string' || typeof record.displayName !== 'string') continue;
         const mailbox = record.mailboxInfo?.mailboxSmtpAddress;
@@ -1065,6 +1170,7 @@
         });
       }
       for (const folder of cachedFolders.values()) {
+        if (folder.mailbox) cachedMailboxes.add(folder.mailbox);
         if (!cachedFoldersByName.has(folder.name)) cachedFoldersByName.set(folder.name, []);
         cachedFoldersByName.get(folder.name).push(folder);
         if (folder.parentId) {
@@ -1089,7 +1195,8 @@
     scheduled = false;
     document.querySelectorAll(navigationSelector).forEach(updateFolders);
     updateMessageRows();
-    updateUnreadPreviewColors();
+    updateMessageListAppearance();
+    updateSortMenu();
     updateFolderMenu();
   }
 
@@ -1132,11 +1239,13 @@
   for (const root of [document.documentElement, document.body]) {
     themeObserver.observe(root, { attributes: true, attributeFilter: ['class', 'style'] });
   }
+  themeObserver.observe(document.head, { subtree: true, childList: true, characterData: true });
   document.addEventListener('contextmenu', rememberFolderMenu, true);
   document.addEventListener('keydown', event => {
     if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) rememberFolderMenu(event);
   }, true);
   window.addEventListener('storage', event => {
+    if (event.key === columnHeadersStorageKey || event.key === null) restoreColumnHeaders();
     if (event.key !== visibilityStorageKey && event.key !== null) return;
     try {
       visibility = readVisibility();

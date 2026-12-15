@@ -13,6 +13,12 @@ The folder starts empty. Templates live outside it so examples do not appear as 
 
 On iPhone or iPad, select a folder accessible through Files in the Userscripts app, place the desired `.user.js` files there, and enable the extension and website permissions in Safari. A Mac checkout is not automatically available on other devices. See the [official setup and directory documentation](https://github.com/quoid/userscripts#usage) for syncing options.
 
+## Outlook Web Gmail tweaks
+
+[Outlook Web Gmail tweaks](scripts/outlook-gmail.user.js) bolds unread folders and gives message reading and composition a white background in either Outlook appearance. Dark Outlook adds a muted green accent to unread folder names, inspired by Gmail’s Terminal theme.
+
+Collapsed folders use the unread counts Outlook renders. If Outlook removes a branch from the page when it collapses, the script keeps that branch’s last visible unread state for the current page. Expand the branch to refresh it or to load a branch Outlook hasn’t rendered yet. Folder count detection currently uses Outlook’s English labels.
+
 ## Add a script
 
 Copy the template into the installed scripts directory:
@@ -37,7 +43,7 @@ To check syntax if Node.js is installed:
 node --check scripts/my-customization.user.js
 ```
 
-Test on the matching website in Safari, including a reload and any relevant navigation within the app. There are no website customizations included yet.
+Test on the matching website in Safari, including a reload and any relevant navigation within the app.
 
 ## Other browsers
 

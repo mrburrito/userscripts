@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.6
+// @version      0.5.7
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -15,6 +15,7 @@
   'use strict';
 
   const navigationSelector = '[aria-label="Navigation pane"]';
+  const messageRowSelector = '[data-app-section="MessageList"] [role="option"][data-focusable-row]';
   const folderSelector = '[data-folder-name], [data-folder-id], [role="treeitem"], [title*=" item"], [aria-label*=" item"]';
   const unreadAttribute = 'data-outlook-gmail-unread';
   const hiddenAttribute = 'data-outlook-gmail-hidden-folder';
@@ -240,8 +241,31 @@
       visibility: visible;
     }
 
-    [data-app-section="MessageList"] [role="option"][data-focusable-row] {
+    ${messageRowSelector} {
       border-bottom-color: color-mix(in srgb, currentColor 10%, transparent) !important;
+    }
+
+    @media (forced-colors: none) {
+      [data-app-section="MessageList"] {
+        --outlook-gmail-list-text: var(--neutralPrimary, var(--colorNeutralForeground1, CanvasText));
+        --outlook-gmail-list-surface: var(--neutralPrimarySurface, var(--colorNeutralBackground1, Canvas));
+        --outlook-gmail-read-heading: color-mix(in srgb, var(--outlook-gmail-list-text), var(--outlook-gmail-list-surface) 24%);
+        --outlook-gmail-read-preview: color-mix(in srgb, var(--outlook-gmail-list-text), var(--outlook-gmail-list-surface) 35%);
+      }
+
+      ${messageRowSelector}[aria-label]:not(:is(
+        [aria-label="Unread" i], [aria-label^="Unread " i], [aria-label^="Unread," i],
+        [aria-label^="Selected Unread" i], [aria-label^="Collapsed Unread" i], [aria-label^="Expanded Unread" i]
+      )) {
+        color: var(--outlook-gmail-read-heading);
+        --neutralPrimary: var(--outlook-gmail-read-heading) !important;
+        --neutralPrimaryAlt: var(--outlook-gmail-read-heading) !important;
+        --neutralSecondary: var(--outlook-gmail-read-preview) !important;
+        --neutralTertiary: var(--outlook-gmail-read-preview) !important;
+        --colorNeutralForeground1: var(--outlook-gmail-read-heading) !important;
+        --colorNeutralForeground2: var(--outlook-gmail-read-preview) !important;
+        --colorNeutralForeground3: var(--outlook-gmail-read-preview) !important;
+      }
     }
 
     [data-app-section="MessageList"]

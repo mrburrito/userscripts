@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.2
+// @version      0.5.3
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -143,6 +143,7 @@
 
     .outlook-gmail-visibility button {
       display: block;
+      letter-spacing: inherit;
       min-height: 32px;
       padding: 4px 12px;
       width: 100%;
@@ -153,18 +154,44 @@
     }
 
     .outlook-gmail-visibility > [role="menuitem"] {
-      display: flex;
+      display: grid;
+      grid-template-columns: 20px minmax(0, 1fr) 16px;
       align-items: center;
-      justify-content: space-between;
-      gap: 12px;
+      gap: 8px;
+    }
+
+    .outlook-gmail-visibility-eye {
+      display: grid;
+      place-items: center;
+    }
+
+    .outlook-gmail-visibility-eye::before, .outlook-gmail-visibility-eye::after {
+      content: '';
+      grid-area: 1 / 1;
+      box-sizing: border-box;
+      border: 1.25px solid currentColor;
+    }
+
+    .outlook-gmail-visibility-eye::before {
+      width: 11px;
+      height: 11px;
+      border-radius: 70% 12%;
+      transform: rotate(45deg);
+    }
+
+    .outlook-gmail-visibility-eye::after {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
     }
 
     .outlook-gmail-visibility > [role="menuitem"]::after {
       content: '';
-      width: 5px;
-      height: 5px;
+      justify-self: center;
+      width: 8px;
+      height: 8px;
       border: solid currentColor;
-      border-width: 1px 1px 0 0;
+      border-width: 1.5px 1.5px 0 0;
       transform: rotate(45deg);
     }
 
@@ -539,6 +566,10 @@
 
     let entry = label.closest(itemSelector) || label;
     if (!menu.contains(entry) || entry === menu) entry = label;
+    const appearance = getComputedStyle(entry.querySelector('.fui-MenuItem__content') || label);
+    for (const property of ['color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing']) {
+      group.style.setProperty(property, appearance.getPropertyValue(property));
+    }
     while (entry.parentElement !== menu && !entry.parentElement.matches('[role="group"]') &&
       ![...entry.parentElement.children].some(sibling => sibling !== entry && sibling !== group &&
         (sibling.matches(itemSelector) || sibling.querySelector(itemSelector)))) {
@@ -566,6 +597,10 @@
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.textContent = 'Visibility';
+    const eye = document.createElement('span');
+    eye.className = 'outlook-gmail-visibility-eye';
+    eye.setAttribute('aria-hidden', 'true');
+    trigger.prepend(eye);
     trigger.setAttribute('role', 'menuitem');
     trigger.setAttribute('aria-label', 'Visibility');
     trigger.setAttribute('aria-haspopup', 'menu');

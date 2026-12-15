@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.12
+// @version      0.5.13
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -325,10 +325,28 @@
       if (element.closest(`${messageControls}, time`)) continue;
       const text = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE)
         .map(node => node.textContent).join('').trim().replace(/\s+/g, ' ');
-      if (!text || /^(?:today|yesterday|external sender|(?:\S+\s+)?\d{1,2}:\d{2}(?:\s*[ap]m)?)$/i.test(text)) continue;
+      if (!text || /^(?:today|yesterday|(?:\S+\s+)?\d{1,2}:\d{2}(?:\s*[ap]m)?)$/i.test(text)) continue;
       if (element.getBoundingClientRect().height > 2) parts.push({ element, text });
     }
+
+    const name = row.getAttribute('aria-label').trim().replace(/\s+/g, ' ');
+    const content = name.replace(/^(?:(?:unread|read|collapsed|expanded|selected|flagged|pinned|has attachments)[\s,:;-]+)*external sender(?:[\s,:;-]+|$)/i, '');
+    if (content !== name) {
+      const badge = parts.findIndex(({ text }) => /^external(?: sender)?$/i.test(text));
+      if (badge !== -1) {
+        // Preserve a short subject such as "External" when it is the only matching text after the status.
+        const preview = trailingMessagePreview(parts, content);
+        const text = parts[badge].text.toLowerCase();
+        if (!content.toLowerCase().includes(text) || parts.length > (preview ? 3 : 2)) parts.splice(badge, 1);
+      }
+    }
     return parts;
+  }
+
+  function trailingMessagePreview(parts, name) {
+    const content = name.trim().replace(/\s+/g, ' ').replace(/\s+No conversations selected$/i, '');
+    // The preview trails the sender, subject, and timestamp in Outlook's accessible row name.
+    return parts.slice(2).findLast(({ text }) => text.length >= 8 && content.endsWith(text));
   }
 
   function updateUnreadPreviewColors() {
@@ -341,9 +359,7 @@
         const rows = list.querySelectorAll(`[role="option"][data-focusable-row]${unreadMessageSelector}:not([aria-selected="true"])`);
         for (const row of [...rows].slice(0, 6)) {
           const label = row.getAttribute('aria-label');
-          const content = label.trim().replace(/\s+/g, ' ').replace(/\s+No conversations selected$/i, '');
-          // The preview trails the sender, subject, and timestamp in Outlook's accessible row name.
-          const preview = messageText(row).slice(2).findLast(({ text }) => text.length >= 8 && content.endsWith(text));
+          const preview = trailingMessagePreview(messageText(row), label);
           if (!preview) continue;
           sample = { row, label, element: preview.element };
           break;

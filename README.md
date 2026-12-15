@@ -13,9 +13,9 @@ Templates live outside `scripts/` so examples do not appear as installed scripts
 
 On iPhone or iPad, select a folder accessible through Files in the Userscripts app, place the desired `.user.js` files there, and enable the extension and website permissions in Safari. A Mac checkout is not automatically available on other devices. See the [official setup and directory documentation](https://github.com/quoid/userscripts#usage) for syncing options.
 
-## Outlook Web Gmail tweaks
+## Included scripts
 
-[Outlook Web Gmail tweaks](scripts/outlook-gmail.user.js) bolds unread folders. See the [Outlook Web setup guide](docs/OUTLOOK_GMAIL.md) for the Terminal-inspired theme and Gmail-like layout.
+- [Outlook Web Gmail tweaks](scripts/outlook-gmail.user.js) brings a Gmail Terminal-inspired layout to Outlook on the web in light and dark mode. It styles read and unread messages, highlights unread folders and collapsed parents, and adds folder visibility and a column header toggle. The [Outlook setup and feature guide](docs/outlook-gmail.md) covers the matching Outlook settings and how to use each feature.
 
 ## Add a script
 

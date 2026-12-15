@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.8
+// @version      0.5.9
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -262,6 +262,8 @@
         --outlook-gmail-list-surface: #151515;
         --outlook-gmail-read-heading: #adadad;
         --outlook-gmail-read-preview: #8e8e8e;
+        --outlook-gmail-list-accent: var(--themePrimary, var(--colorBrandForeground1, #479ef5));
+        --outlook-gmail-unread-text: var(--outlook-gmail-read-preview);
       }
 
       .dark ${messageListSelector},
@@ -272,6 +274,15 @@
 
       .dark ${messageRowSelector}${unreadMessageSelector} {
         background-color: #202020 !important;
+        color: var(--outlook-gmail-unread-text);
+        --neutralPrimary: var(--outlook-gmail-unread-text) !important;
+        --neutralPrimaryAlt: var(--outlook-gmail-unread-text) !important;
+        --neutralSecondary: var(--outlook-gmail-unread-text) !important;
+        --colorNeutralForeground1: var(--outlook-gmail-unread-text) !important;
+        --colorNeutralForeground2: var(--outlook-gmail-unread-text) !important;
+        --themePrimary: var(--outlook-gmail-unread-text) !important;
+        --colorBrandForeground1: var(--outlook-gmail-unread-text) !important;
+        --colorCompoundBrandForeground1: var(--outlook-gmail-unread-text) !important;
       }
 
       .dark ${messageRowSelector}:hover {
@@ -279,7 +290,7 @@
       }
 
       .dark ${messageRowSelector}[aria-selected="true"] {
-        background-color: color-mix(in srgb, var(--outlook-gmail-list-surface), var(--themePrimary, var(--colorBrandForeground1, #479ef5)) 16%) !important;
+        background-color: color-mix(in srgb, var(--outlook-gmail-list-surface), var(--outlook-gmail-list-accent) 16%) !important;
         --outlook-gmail-read-heading: #c7c7c7;
         --outlook-gmail-read-preview: #aaa;
       }

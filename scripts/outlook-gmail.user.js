@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.16
+// @version      0.5.17
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -24,6 +24,7 @@
   const markAsRead = ':is(button, [role="button"]):is([aria-label="Mark as read" i], [title="Mark as read" i])';
   const markAsUnread = ':is(button, [role="button"]):is([aria-label="Mark as unread" i], [title="Mark as unread" i])';
   const messageControls = ':is(button, a, [role="button"], [role="link"], [role="checkbox"], .fui-Tag, .fui-Badge, .fui-Avatar, svg)';
+  const inlineMessageText = 'span, b, bdi, em, mark, strong';
   const readHeadingAttribute = 'data-outlook-gmail-read-heading';
   const readPreviewAttribute = 'data-outlook-gmail-read-preview';
   const messageRowStyles = new WeakMap();
@@ -291,12 +292,12 @@
       }
 
       ${readMessageSelector} [${readPreviewAttribute}],
-      ${readMessageSelector} [${readPreviewAttribute}] :is(span, div):not(${messageControls}, ${messageControls} *) {
+      ${readMessageSelector} [${readPreviewAttribute}] :is(div, ${inlineMessageText}):not(time, time *, ${messageControls}, ${messageControls} *) {
         color: var(--outlook-gmail-read-preview-color) !important;
       }
 
       ${readMessageSelector} [${readHeadingAttribute}],
-      ${readMessageSelector} [${readHeadingAttribute}] :is(span, div):not(${messageControls}, ${messageControls} *) {
+      ${readMessageSelector} [${readHeadingAttribute}] :is(div, ${inlineMessageText}):not(time, time *, ${messageControls}, ${messageControls} *) {
         color: var(--outlook-gmail-read-heading-color) !important;
         font-weight: 600 !important;
       }
@@ -333,12 +334,24 @@
 
   function messageText(row, { name, external }) {
     const parts = [];
-    for (const element of row.querySelectorAll('span, div')) {
+    for (const element of row.querySelectorAll(`div, ${inlineMessageText}`)) {
+      const previous = parts.at(-1);
+      if (previous?.composite && previous.element.contains(element)) continue;
       if (element.closest(`${messageControls}, time`)) continue;
-      const text = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE)
+      const ownText = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE)
         .map(node => node.textContent).join('').trim().replace(/\s+/g, ' ');
+      let text = ownText;
+      if (element.childElementCount && (ownText || element.childElementCount > 1) &&
+        element.matches(`div[title], ${inlineMessageText}`) &&
+        !element.querySelector(`${messageControls}, time`)) {
+        const renderedText = element.innerText.trim().replace(/\s+/g, ' ');
+        if (renderedText && name.includes(renderedText) &&
+          (element.matches(inlineMessageText) || renderedText === element.title.trim())) text = renderedText;
+      }
       if (!text || /^(?:today|yesterday|(?:\S+\s+)?\d{1,2}:\d{2}(?:\s*[ap]m)?)$/i.test(text)) continue;
-      if (element.getBoundingClientRect().height > 2) parts.push({ element, text });
+      if (element.getBoundingClientRect().height > 2 && getComputedStyle(element).visibility === 'visible') {
+        parts.push({ element, text, composite: text !== ownText });
+      }
     }
 
     if (external) {
@@ -414,11 +427,25 @@
   function findReadMessageFields(row, details) {
     const parts = messageText(row, details);
     const preview = trailingMessagePreview(parts, details.name);
-    const fields = parts.filter(part => part !== preview);
-    const named = fields.filter(({ text }) => details.name.includes(text))
-      .sort((left, right) => details.name.indexOf(left.text) - details.name.indexOf(right.text) ||
-        right.text.length - left.text.length);
-    const headings = (named.length >= 2 ? named : fields).slice(0, 2).map(({ element }) => element);
+    const fields = parts.filter(({ element }) => !preview?.element.contains(element));
+    const name = preview ? details.name.slice(0, details.name.lastIndexOf(preview.text)) : details.name;
+    const headings = [];
+    let offset = 0;
+    for (let field = 0; field < 2; field++) {
+      const match = fields
+        .filter(({ element }) => !headings.some(heading => heading.contains(element) || element.contains(heading)))
+        .map(part => ({ ...part, index: name.indexOf(part.text, offset) }))
+        .filter(({ index }) => index >= 0)
+        .sort((left, right) => left.index - right.index || right.text.length - left.text.length)[0];
+      if (!match) break;
+      headings.push(match.element);
+      // A repeated sender or one of its nested fragments cannot also claim the subject's slot.
+      offset = match.index + match.text.length;
+    }
+    for (const { element } of fields) {
+      if (headings.length === 2) break;
+      if (!headings.some(heading => heading.contains(element) || element.contains(heading))) headings.push(element);
+    }
     return { headings, preview: preview?.element };
   }
 

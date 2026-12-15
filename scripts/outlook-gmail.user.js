@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.1
+// @version      0.5.2
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -72,7 +72,7 @@
       display: none !important;
     }
 
-    .outlook-gmail-more, .outlook-gmail-visibility button {
+    .outlook-gmail-rollout button, .outlook-gmail-visibility button {
       background: transparent;
       border: 0;
       border-radius: 4px;
@@ -82,9 +82,63 @@
       cursor: pointer;
     }
 
-    .outlook-gmail-more {
-      margin: 2px 8px;
-      padding: 4px 12px;
+    .outlook-gmail-rollout {
+      --outlook-gmail-label-start: 48px;
+      margin-block: 4px;
+      border-block-start: 1px solid var(--colorNeutralStroke2, color-mix(in srgb, currentColor 16%, transparent));
+    }
+
+    .outlook-gmail-rollout .outlook-gmail-more, .outlook-gmail-rollout-folder {
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr);
+      align-items: center;
+      padding: 0 8px;
+      padding-inline-start: calc(var(--outlook-gmail-label-start) - 24px);
+      min-height: 32px;
+      width: 100%;
+    }
+
+    .outlook-gmail-rollout-icon {
+      justify-self: center;
+      width: 7px;
+      height: 7px;
+      border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0;
+      transform: rotate(45deg);
+    }
+
+    .outlook-gmail-more[aria-expanded="true"] .outlook-gmail-rollout-icon {
+      transform: rotate(225deg);
+    }
+
+    .outlook-gmail-rollout-row {
+      position: relative;
+      display: flex;
+      padding-inline-start: var(--outlook-gmail-folder-indent, 0px);
+    }
+
+    .outlook-gmail-rollout-folder {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .outlook-gmail-rollout-folder span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .outlook-gmail-rollout-folder svg {
+      justify-self: center;
+      width: 16px;
+      height: 16px;
+    }
+
+    .outlook-gmail-rollout-expand {
+      position: absolute;
+      inset-inline-start: calc(var(--outlook-gmail-label-start) - 44px + var(--outlook-gmail-folder-indent, 0px));
+      width: 20px;
+      height: 32px;
     }
 
     .outlook-gmail-visibility button {
@@ -94,7 +148,7 @@
       width: 100%;
     }
 
-    .outlook-gmail-more:hover, .outlook-gmail-visibility button:hover {
+    .outlook-gmail-rollout button:hover, .outlook-gmail-visibility button:hover {
       background: var(--colorNeutralBackground1Hover, color-mix(in srgb, currentColor 10%, transparent));
     }
 
@@ -207,16 +261,16 @@
 
   function updateFolderVisibility(navigation, folders) {
     let controls = folderControls.get(navigation);
-    let hasHiddenFolders = false;
+    const hiddenFolders = [];
     for (const folder of folders) {
       folder.visibleBranch = folder.matchesVisibility || Boolean(folder.parent?.visibleBranch);
-      hasHiddenFolders ||= !folder.visibleBranch;
-      folder.row.toggleAttribute(hiddenAttribute, !folder.visibleBranch && !controls?.shown);
+      folder.row.toggleAttribute(hiddenAttribute, !folder.visibleBranch);
+      if (!folder.visibleBranch) hiddenFolders.push(folder);
     }
 
-    if (!hasHiddenFolders) {
-      controls?.button.remove();
-      if (controls) controls.shown = false;
+    if (!hiddenFolders.length) {
+      controls?.section.remove();
+      folderControls.delete(navigation);
       return;
     }
 
@@ -224,7 +278,18 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'outlook-gmail-more';
-      controls = { button, shown: false };
+      const caret = document.createElement('span');
+      caret.className = 'outlook-gmail-rollout-icon';
+      caret.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      const list = document.createElement('div');
+      list.setAttribute('role', 'group');
+      list.setAttribute('aria-label', 'Hidden folders');
+      const section = document.createElement('div');
+      section.className = 'outlook-gmail-rollout';
+      button.append(caret, label);
+      section.append(button, list);
+      controls = { button, label, list, section, shown: false, rows: new Map() };
       folderControls.set(navigation, controls);
       button.addEventListener('click', () => {
         controls.shown = !controls.shown;
@@ -232,10 +297,11 @@
       });
     }
 
-    const { button, shown } = controls;
-    const text = shown ? '▴ Less' : '▾ More';
-    if (button.textContent !== text) button.textContent = text;
+    const { button, label, list, section, shown } = controls;
+    const text = shown ? 'Less' : 'More';
+    if (label.textContent !== text) label.textContent = text;
     if (button.getAttribute('aria-expanded') !== String(shown)) button.setAttribute('aria-expanded', String(shown));
+    list.hidden = !shown;
     const last = folders.at(-1);
     let anchor = last.row;
     if (last.tree !== navigation) {
@@ -246,7 +312,87 @@
     for (let ancestor = anchor.parentElement; ancestor && ancestor !== navigation; ancestor = ancestor.parentElement) {
       if (ancestor.matches('[role="treeitem"]')) anchor = ancestor;
     }
-    if (anchor.nextElementSibling !== button) anchor.after(button);
+    if (anchor.nextElementSibling !== section) anchor.after(section);
+
+    const sample = folders.find(folder => folder.visibleBranch && !folder.parent && folder.tree === last.tree);
+    if (sample) {
+      const bounds = section.getBoundingClientRect();
+      const name = sample.label.getBoundingClientRect();
+      const offset = getComputedStyle(section).direction === 'rtl' ? bounds.right - name.right : name.left - bounds.left;
+      if (offset >= 24 && offset <= 100) section.style.setProperty('--outlook-gmail-label-start', `${offset}px`);
+    }
+    updateRolloutRows(controls, shown ? hiddenFolders : []);
+  }
+
+  function createRolloutRow(source) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'outlook-gmail-rollout-row';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'outlook-gmail-rollout-folder';
+    const icon = [...source.querySelectorAll('svg')].find(svg =>
+      !svg.closest('button, [role="button"]'))?.cloneNode(true) || document.createElement('span');
+    icon.removeAttribute('id');
+    icon.setAttribute('aria-hidden', 'true');
+    for (const element of icon.querySelectorAll('[id]')) element.removeAttribute('id');
+    const label = document.createElement('span');
+    button.append(icon, label);
+    button.addEventListener('click', () => source.click());
+    button.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      source.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, button: 2, clientX: event.clientX, clientY: event.clientY,
+      }));
+    });
+    button.addEventListener('keydown', event => {
+      if (event.key !== 'ContextMenu' && (event.key !== 'F10' || !event.shiftKey)) return;
+      event.preventDefault();
+      const bounds = button.getBoundingClientRect();
+      source.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, button: 2, clientX: bounds.left, clientY: bounds.bottom,
+      }));
+    });
+    const expand = document.createElement('button');
+    expand.type = 'button';
+    expand.className = 'outlook-gmail-rollout-expand';
+    expand.addEventListener('click', () => {
+      const toggle = source.querySelector('button[aria-expanded], button[aria-label^="Expand" i], button[aria-label^="Collapse" i]') ||
+        source.querySelector('button');
+      toggle?.click();
+    });
+    wrapper.append(button, expand);
+    return { wrapper, button, label, expand };
+  }
+
+  function updateRolloutRows({ rows, list }, folders) {
+    const sources = new Set(folders.map(folder => folder.row));
+    for (const [source, row] of rows) {
+      if (sources.has(source)) continue;
+      row.wrapper.remove();
+      rows.delete(source);
+    }
+
+    let previous = null;
+    for (const folder of folders) {
+      const row = rows.get(folder.row) || createRolloutRow(folder.row);
+      rows.set(folder.row, row);
+      if (row.label.textContent !== folder.name) row.label.textContent = folder.name;
+      row.label.toggleAttribute(unreadAttribute, folder.label.hasAttribute(unreadAttribute));
+      row.button.setAttribute('aria-current', folder.row.getAttribute('aria-selected') === 'true' ? 'true' : 'false');
+      row.wrapper.style.setProperty('--outlook-gmail-folder-indent', `${Math.max(0, folder.level - 1) * 16}px`);
+      row.expand.hidden = !folder.expanded;
+      if (folder.expanded) {
+        const expanded = folder.expanded === 'true';
+        const text = expanded ? '▾' : '▸';
+        if (row.expand.textContent !== text) row.expand.textContent = text;
+        const label = `${expanded ? 'Collapse' : 'Expand'} ${folder.name}`;
+        if (row.expand.getAttribute('aria-label') !== label) row.expand.setAttribute('aria-label', label);
+        if (row.expand.getAttribute('aria-expanded') !== String(expanded)) row.expand.setAttribute('aria-expanded', String(expanded));
+      }
+      const next = previous ? previous.nextElementSibling : list.firstElementChild;
+      if (next !== row.wrapper) list.insertBefore(row.wrapper, next);
+      previous = row.wrapper;
+    }
   }
 
   function shouldShow(choice, unread) {
@@ -373,6 +519,33 @@
 
   const outlookMenuSelector = '.fui-MenuList[role="menu"]';
   let pendingFolderMenu;
+  let activeFolderMenu;
+
+  function placeVisibilitySubmenu(menu, group) {
+    const itemSelector = '[role^="menuitem"], button, [aria-haspopup]';
+    const elements = [...menu.querySelectorAll('*')];
+    const findLabel = pattern => elements.findLast(element => {
+      if (group.contains(element) || element.contains(group) || !element.getClientRects().length) return false;
+      const label = element.getAttribute('aria-labelledby')?.split(/\s+/)
+        .map(id => document.getElementById(id)?.textContent).join(' ');
+      return [element.getAttribute('aria-label'), element.getAttribute('title'), label, element.textContent]
+        .some(value => value && pattern.test(value));
+    });
+    const label = findLabel(/change\s*folder\s*count/i) || findLabel(/change\s*colou?r/i);
+    if (!label) {
+      if (!menu.contains(group)) menu.append(group);
+      return;
+    }
+
+    let entry = label.closest(itemSelector) || label;
+    if (!menu.contains(entry) || entry === menu) entry = label;
+    while (entry.parentElement !== menu && !entry.parentElement.matches('[role="group"]') &&
+      ![...entry.parentElement.children].some(sibling => sibling !== entry && sibling !== group &&
+        (sibling.matches(itemSelector) || sibling.querySelector(itemSelector)))) {
+      entry = entry.parentElement;
+    }
+    if (entry.nextElementSibling !== group) entry.after(group);
+  }
 
   function rememberFolderMenu(event) {
     let row = event.target.closest?.(folderSelector);
@@ -495,20 +668,16 @@
     });
 
     group.append(trigger, submenu);
-    const countItem = [...menu.querySelectorAll('[role="menuitem"], button, [aria-haspopup]')].find(item =>
-      /^Change folder count\b/i.test((item.getAttribute('aria-label') || item.textContent).trim()));
-    if (countItem) {
-      let entry = countItem;
-      while (entry.parentElement !== menu && !entry.parentElement.matches('[role="group"]')) {
-        entry = entry.parentElement;
-      }
-      entry.after(group);
-    } else {
-      menu.append(group);
-    }
+    placeVisibilitySubmenu(menu, group);
+    activeFolderMenu = { menu, group };
   }
 
   function updateFolderMenu() {
+    if (activeFolderMenu?.menu.isConnected) {
+      placeVisibilitySubmenu(activeFolderMenu.menu, activeFolderMenu.group);
+    } else {
+      activeFolderMenu = undefined;
+    }
     if (!pendingFolderMenu) return;
     if (performance.now() > pendingFolderMenu.deadline) {
       pendingFolderMenu = undefined;
@@ -609,7 +778,7 @@
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ['title', 'aria-label', 'aria-expanded', 'aria-level', 'data-folder-id'],
+    attributeFilter: ['title', 'aria-label', 'aria-expanded', 'aria-selected', 'aria-level', 'data-folder-id'],
   });
   document.addEventListener('contextmenu', rememberFolderMenu, true);
   document.addEventListener('keydown', event => {

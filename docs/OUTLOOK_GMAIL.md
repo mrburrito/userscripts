@@ -51,4 +51,4 @@ Right-click a folder and open **Visibility** below **Change folder count** to ch
 - **Show if Unread** shows the branch when the folder or any descendant has unread mail.
 - **Hide** keeps the branch out of the folder list unless a descendant qualifies to be shown. For example, an unread subfolder set to **Show if Unread** brings its hidden parent back into the list.
 
-Visible parents show all their children when expanded. Use **More** below the folder list to reveal hidden branches temporarily and **Less** to return to your visibility settings.
+Visible parents show all their children when expanded. **More** opens hidden branches in a separate section below the main folder list. **Less** collapses that section. Folders that qualify through **Show if Unread** appear in their normal positions in the main list.

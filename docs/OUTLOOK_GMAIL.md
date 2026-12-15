@@ -1,6 +1,6 @@
 # Set up a Gmail-like view in Outlook on the web
 
-Use Outlook’s appearance settings for a dark interface, light messages, and a full-width reading view. The [Outlook Web Gmail tweaks userscript](../scripts/outlook-gmail.user.js) adds bold unread folder names and a muted green accent in dark mode, inspired by Gmail’s Terminal theme.
+Use Outlook’s appearance settings for a dark interface, light messages, and a full-width reading view inspired by Gmail’s Terminal theme. The [Outlook Web Gmail tweaks userscript](../scripts/outlook-gmail.user.js) bolds unread folder names and uses the active Outlook theme’s accent color in dark mode.
 
 ## Set the appearance and layout
 

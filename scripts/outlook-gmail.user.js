@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.3.0
+// @version      0.3.1
 // @description  Bold unread folders and their collapsed parents in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -31,7 +31,7 @@
     }
 
     .dark [${unreadAttribute}] {
-      color: #c7e5a2 !important;
+      color: var(--themePrimary, var(--colorBrandForeground1, inherit)) !important;
     }
   `;
   document.head.append(style);

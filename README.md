@@ -15,7 +15,9 @@ On iPhone or iPad, select a folder accessible through Files in the Userscripts a
 
 ## Outlook Web Gmail tweaks
 
-[Outlook Web Gmail tweaks](scripts/outlook-gmail.user.js) bolds unread folders and gives message reading and composition a white background in either Outlook appearance. Dark Outlook adds a muted green accent to unread folder names, inspired by Gmail’s Terminal theme.
+[Outlook Web Gmail tweaks](scripts/outlook-gmail.user.js) bolds unread folders. Dark Outlook adds a muted green accent to unread folder names, inspired by Gmail’s Terminal theme.
+
+For a dark Outlook interface with light messages, turn on Dark mode in Outlook and select **View → Light Reading Pane** if your ribbon offers it. Outlook handles the message background and text colors together. You can also use **Turn on the lights** on an open message. [Microsoft’s dark mode guide](https://support.microsoft.com/en-us/outlook/mail/dark-mode-in-outlook)
 
 Collapsed folders use the unread counts Outlook renders. If Outlook removes a branch from the page when it collapses, the script keeps that branch’s last visible unread state for the current page. Expand the branch to refresh it or to load a branch Outlook hasn’t rendered yet. Folder count detection currently uses Outlook’s English labels.
 

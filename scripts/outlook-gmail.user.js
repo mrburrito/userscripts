@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.1.0
-// @description  Bold unread folders and keep Outlook message surfaces light.
+// @version      0.2.0
+// @description  Bold unread folders and their collapsed parents in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
 // @match        https://outlook.office365.com/mail/*
@@ -28,24 +28,6 @@
 
     .dark [${unreadAttribute}] {
       color: #c7e5a2 !important;
-    }
-
-    #ReadingPaneContainerId,
-    [data-app-section="ReadingPane"],
-    :is([contenteditable="true"], textarea)[aria-label="Message body" i],
-    [contenteditable="true"][role="textbox"][aria-multiline="true"] {
-      color-scheme: light !important;
-      background-color: #fff !important;
-      color: #202124 !important;
-      --neutralPrimary: #202124 !important;
-      --neutralSecondary: #5f6368 !important;
-      --neutralPrimarySurface: #fff !important;
-      --neutralSecondarySurface: #f8f9fa !important;
-      --white: #fff !important;
-      --colorNeutralBackground1: #fff !important;
-      --colorNeutralBackground2: #f8f9fa !important;
-      --colorNeutralForeground1: #202124 !important;
-      --colorNeutralForeground2: #5f6368 !important;
     }
   `;
   document.head.append(style);
@@ -135,27 +117,11 @@
     }
   }
 
-  // Use Outlook's light rendering when offered so its dark-mode conversion
-  // does not rewrite the sender's message colors against the light surface.
-  const lightsOnSelector = [
-    'button[aria-label="Turn on the lights" i]',
-    'button[title="Turn on the lights" i]',
-    'button[aria-label="Switch to light background" i]',
-    'button[title="Switch to light background" i]',
-  ].join(', ');
-  let attemptedButtons = new Set();
   let scheduled = false;
 
   function update() {
     scheduled = false;
     document.querySelectorAll(navigationSelector).forEach(updateFolders);
-
-    const buttons = new Set(Array.from(document.querySelectorAll(lightsOnSelector))
-      .filter(button => !button.disabled && button.getAttribute('aria-disabled') !== 'true'));
-    for (const button of buttons) {
-      if (!attemptedButtons.has(button)) button.click();
-    }
-    attemptedButtons = buttons;
   }
 
   new MutationObserver(() => {
@@ -167,7 +133,7 @@
     childList: true,
     characterData: true,
     attributes: true,
-    attributeFilter: ['title', 'aria-label', 'aria-expanded', 'aria-level', 'data-folder-id', 'aria-disabled', 'disabled'],
+    attributeFilter: ['title', 'aria-label', 'aria-expanded', 'aria-level', 'data-folder-id'],
   });
   update();
 })();

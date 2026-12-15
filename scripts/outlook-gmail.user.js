@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.15
+// @version      0.5.16
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -25,6 +25,7 @@
   const markAsUnread = ':is(button, [role="button"]):is([aria-label="Mark as unread" i], [title="Mark as unread" i])';
   const messageControls = ':is(button, a, [role="button"], [role="link"], [role="checkbox"], .fui-Tag, .fui-Badge, .fui-Avatar, svg)';
   const readHeadingAttribute = 'data-outlook-gmail-read-heading';
+  const readPreviewAttribute = 'data-outlook-gmail-read-preview';
   const messageRowStyles = new WeakMap();
   const unreadPreviewSamples = new WeakMap();
   const messageRowRevisions = new WeakMap();
@@ -260,15 +261,13 @@
 
     @media (forced-colors: none) {
       ${messageListSelector} {
-        --outlook-gmail-list-text: var(--neutralPrimary, var(--colorNeutralForeground1, CanvasText));
         --outlook-gmail-list-surface: var(--neutralPrimarySurface, var(--colorNeutralBackground1, Canvas));
-        --outlook-gmail-read-text: color-mix(in srgb, var(--outlook-gmail-list-text), var(--outlook-gmail-list-surface) 35%);
         --outlook-gmail-read-heading-color: var(--outlook-gmail-unread-preview, var(--neutralSecondary, var(--colorNeutralForeground2, #606060)));
+        --outlook-gmail-read-preview-color: color-mix(in srgb, var(--outlook-gmail-read-heading-color), var(--outlook-gmail-list-surface) 16%);
       }
 
       .dark ${messageListSelector} {
         --outlook-gmail-list-surface: #151515;
-        --outlook-gmail-read-text: #8e8e8e;
         --outlook-gmail-read-heading-color: var(--outlook-gmail-unread-preview, #a6a6a6);
         --outlook-gmail-list-accent: var(--themePrimary, var(--colorBrandForeground1, #479ef5));
       }
@@ -289,23 +288,11 @@
 
       .dark ${messageRowSelector}[aria-selected="true"] {
         background-color: color-mix(in srgb, var(--outlook-gmail-list-surface), var(--outlook-gmail-list-accent) 16%) !important;
-        --outlook-gmail-read-text: #aaa;
       }
 
-      ${readMessageSelector} {
-        color: var(--outlook-gmail-read-text);
-        --neutralPrimary: var(--outlook-gmail-read-text) !important;
-        --neutralPrimaryAlt: var(--outlook-gmail-read-text) !important;
-        --neutralSecondary: var(--outlook-gmail-read-text) !important;
-        --neutralTertiary: var(--outlook-gmail-read-text) !important;
-        --colorNeutralForeground1: var(--outlook-gmail-read-text) !important;
-        --colorNeutralForeground2: var(--outlook-gmail-read-text) !important;
-        --colorNeutralForeground3: var(--outlook-gmail-read-text) !important;
-      }
-
-      ${readMessageSelector}
-      :is(span, div):not([${readHeadingAttribute}], [${readHeadingAttribute}] *, ${messageControls}, ${messageControls} *) {
-        color: var(--outlook-gmail-read-text) !important;
+      ${readMessageSelector} [${readPreviewAttribute}],
+      ${readMessageSelector} [${readPreviewAttribute}] :is(span, div):not(${messageControls}, ${messageControls} *) {
+        color: var(--outlook-gmail-read-preview-color) !important;
       }
 
       ${readMessageSelector} [${readHeadingAttribute}],
@@ -369,7 +356,7 @@
   function trailingMessagePreview(parts, name) {
     const content = name.trim().replace(/\s+/g, ' ').replace(/\s+No conversations selected$/i, '');
     // The preview trails the sender, subject, and timestamp in Outlook's accessible row name.
-    return parts.slice(2).findLast(({ text }) => text.length >= 8 && content.endsWith(text));
+    return parts.slice(2).findLast(({ text }) => content.endsWith(` ${text}`));
   }
 
   function updateUnreadPreviewColors() {
@@ -406,29 +393,33 @@
       const previous = messageRowStyles.get(row);
       if (previous && previous.label === label && previous.revision === revision &&
         (previous.state !== 'read' || previous.headings.length === 2) &&
-        previous.headings.every(heading => row.contains(heading))) continue;
+        previous.headings.every(heading => row.contains(heading)) &&
+        (!previous.preview || row.contains(previous.preview))) continue;
 
       for (const heading of previous?.headings || []) heading.removeAttribute(readHeadingAttribute);
+      previous?.preview?.removeAttribute(readPreviewAttribute);
       const details = label ? messageDetails(label) : null;
       // Outlook can remove the row action when focus returns to the list.
       const fallback = previous?.label === label ? previous.state : details?.state;
       const state = details && currentMessageState(row, fallback);
-      const headings = state === 'read' ? findReadHeadings(row, details) : [];
+      const { headings, preview } = state === 'read' ? findReadMessageFields(row, details) : { headings: [] };
       for (const heading of headings) heading.setAttribute(readHeadingAttribute, '');
-      messageRowStyles.set(row, { label, revision, state, headings });
+      preview?.setAttribute(readPreviewAttribute, '');
+      messageRowStyles.set(row, { label, revision, state, headings, preview });
       if (!state) row.removeAttribute(messageStateAttribute);
       else if (row.getAttribute(messageStateAttribute) !== state) row.setAttribute(messageStateAttribute, state);
     }
   }
 
-  function findReadHeadings(row, details) {
+  function findReadMessageFields(row, details) {
     const parts = messageText(row, details);
     const preview = trailingMessagePreview(parts, details.name);
     const fields = parts.filter(part => part !== preview);
     const named = fields.filter(({ text }) => details.name.includes(text))
       .sort((left, right) => details.name.indexOf(left.text) - details.name.indexOf(right.text) ||
         right.text.length - left.text.length);
-    return (named.length >= 2 ? named : fields).slice(0, 2).map(({ element }) => element);
+    const headings = (named.length >= 2 ? named : fields).slice(0, 2).map(({ element }) => element);
+    return { headings, preview: preview?.element };
   }
 
   function readFolder(row) {

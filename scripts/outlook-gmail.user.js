@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.14
+// @version      0.5.15
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -17,15 +17,15 @@
   const navigationSelector = '[aria-label="Navigation pane"]';
   const messageListSelector = '[data-app-section="MessageList"]';
   const messageRowSelector = `${messageListSelector} [role="option"][data-focusable-row]`;
-  const unreadMessageSelector = `:is(
-    [aria-label="Unread" i], [aria-label^="Unread " i], [aria-label^="Unread," i],
-    [aria-label^="Selected Unread" i], [aria-label^="Collapsed Unread" i], [aria-label^="Expanded Unread" i]
-  )`;
-  const readMessageSelector = `${messageRowSelector}[aria-label]:not(${unreadMessageSelector})`;
+  const messageStateAttribute = 'data-outlook-gmail-message-state';
+  const unreadMessageSelector = `[${messageStateAttribute}="unread"]`;
+  const readMessageSelector = `${messageRowSelector}[${messageStateAttribute}="read"]`;
+  const messageStatusPrefix = /^(unread|read|external sender|collapsed|expanded|selected|flagged|pinned|has attachments)(?:[\s,:;-]+|$)/i;
+  const markAsRead = ':is(button, [role="button"]):is([aria-label="Mark as read" i], [title="Mark as read" i])';
+  const markAsUnread = ':is(button, [role="button"]):is([aria-label="Mark as unread" i], [title="Mark as unread" i])';
   const messageControls = ':is(button, a, [role="button"], [role="link"], [role="checkbox"], .fui-Tag, .fui-Badge, .fui-Avatar, svg)';
-  const readMessageAttribute = 'data-outlook-gmail-read-message';
   const readHeadingAttribute = 'data-outlook-gmail-read-heading';
-  const readMessageHeadings = new WeakMap();
+  const messageRowStyles = new WeakMap();
   const unreadPreviewSamples = new WeakMap();
   const messageRowRevisions = new WeakMap();
   const messagePresentationAttributes = new Set(['class', 'style', 'hidden', 'aria-hidden']);
@@ -292,7 +292,7 @@
         --outlook-gmail-read-text: #aaa;
       }
 
-      ${readMessageSelector}[${readMessageAttribute}] {
+      ${readMessageSelector} {
         color: var(--outlook-gmail-read-text);
         --neutralPrimary: var(--outlook-gmail-read-text) !important;
         --neutralPrimaryAlt: var(--outlook-gmail-read-text) !important;
@@ -303,12 +303,13 @@
         --colorNeutralForeground3: var(--outlook-gmail-read-text) !important;
       }
 
-      ${readMessageSelector}[${readMessageAttribute}]
-      :is(span, div):not([${readHeadingAttribute}], ${messageControls}, ${messageControls} *) {
+      ${readMessageSelector}
+      :is(span, div):not([${readHeadingAttribute}], [${readHeadingAttribute}] *, ${messageControls}, ${messageControls} *) {
         color: var(--outlook-gmail-read-text) !important;
       }
 
-      ${readMessageSelector}[${readMessageAttribute}] [${readHeadingAttribute}] {
+      ${readMessageSelector} [${readHeadingAttribute}],
+      ${readMessageSelector} [${readHeadingAttribute}] :is(span, div):not(${messageControls}, ${messageControls} *) {
         color: var(--outlook-gmail-read-heading-color) !important;
         font-weight: 600 !important;
       }
@@ -321,7 +322,29 @@
   `;
   document.head.append(style);
 
-  function messageText(row) {
+  function messageDetails(label) {
+    let name = label.trim().replace(/\s+/g, ' ');
+    let state;
+    let external = false;
+    for (let match; (match = name.match(messageStatusPrefix));) {
+      const status = match[1].toLowerCase();
+      if (status === 'read' || status === 'unread') state ??= status;
+      if (status === 'external sender') external = true;
+      name = name.slice(match[0].length);
+    }
+
+    return { name, state: state ?? 'read', external };
+  }
+
+  function currentMessageState(row, fallback) {
+    // The row's action describes the transition Outlook can make from its current state.
+    const canMarkRead = Boolean(row.querySelector(markAsRead));
+    const canMarkUnread = Boolean(row.querySelector(markAsUnread));
+    if (canMarkRead !== canMarkUnread) return canMarkRead ? 'unread' : 'read';
+    return fallback;
+  }
+
+  function messageText(row, { name, external }) {
     const parts = [];
     for (const element of row.querySelectorAll('span, div')) {
       if (element.closest(`${messageControls}, time`)) continue;
@@ -331,15 +354,13 @@
       if (element.getBoundingClientRect().height > 2) parts.push({ element, text });
     }
 
-    const name = row.getAttribute('aria-label').trim().replace(/\s+/g, ' ');
-    const content = name.replace(/^(?:(?:unread|read|collapsed|expanded|selected|flagged|pinned|has attachments)[\s,:;-]+)*external sender(?:[\s,:;-]+|$)/i, '');
-    if (content !== name) {
+    if (external) {
       const badge = parts.findIndex(({ text }) => /^external(?: sender)?$/i.test(text));
       if (badge !== -1) {
         // Preserve a short subject such as "External" when it is the only matching text after the status.
-        const preview = trailingMessagePreview(parts, content);
+        const preview = trailingMessagePreview(parts, name);
         const text = parts[badge].text.toLowerCase();
-        if (!content.toLowerCase().includes(text) || parts.length > (preview ? 3 : 2)) parts.splice(badge, 1);
+        if (!name.toLowerCase().includes(text) || parts.length > (preview ? 3 : 2)) parts.splice(badge, 1);
       }
     }
     return parts;
@@ -362,7 +383,8 @@
         const rows = list.querySelectorAll(`[role="option"][data-focusable-row]${unreadMessageSelector}:not([aria-selected="true"])`);
         for (const row of [...rows].slice(0, 6)) {
           const label = row.getAttribute('aria-label');
-          const preview = trailingMessagePreview(messageText(row), label);
+          const details = messageDetails(label);
+          const preview = trailingMessagePreview(messageText(row, details), details.name);
           if (!preview) continue;
           sample = { row, label, element: preview.element, revision: messageRowRevisions.get(row) };
           break;
@@ -377,25 +399,36 @@
     }
   }
 
-  function updateReadMessageHeadings() {
-    for (const row of document.querySelectorAll(readMessageSelector)) {
+  function updateMessageRows() {
+    for (const row of document.querySelectorAll(`${messageRowSelector}[aria-label], ${messageRowSelector}[${messageStateAttribute}]`)) {
       const label = row.getAttribute('aria-label');
       const revision = messageRowRevisions.get(row);
-      const previous = readMessageHeadings.get(row);
-      if (previous?.label === label && previous.revision === revision && previous.headings.length === 2 &&
+      const previous = messageRowStyles.get(row);
+      if (previous && previous.label === label && previous.revision === revision &&
+        (previous.state !== 'read' || previous.headings.length === 2) &&
         previous.headings.every(heading => row.contains(heading))) continue;
 
-      row.removeAttribute(readMessageAttribute);
       for (const heading of previous?.headings || []) heading.removeAttribute(readHeadingAttribute);
-      const parts = messageText(row);
-      const rowText = label.replace(/\s+/g, ' ');
-      const namedParts = parts.filter(({ text }) => rowText.includes(text))
-        .sort((left, right) => rowText.indexOf(left.text) - rowText.indexOf(right.text));
-      const headings = (namedParts.length >= 2 ? namedParts : parts).slice(0, 2).map(({ element }) => element);
+      const details = label ? messageDetails(label) : null;
+      // Outlook can remove the row action when focus returns to the list.
+      const fallback = previous?.label === label ? previous.state : details?.state;
+      const state = details && currentMessageState(row, fallback);
+      const headings = state === 'read' ? findReadHeadings(row, details) : [];
       for (const heading of headings) heading.setAttribute(readHeadingAttribute, '');
-      readMessageHeadings.set(row, { label, revision, headings });
-      row.setAttribute(readMessageAttribute, '');
+      messageRowStyles.set(row, { label, revision, state, headings });
+      if (!state) row.removeAttribute(messageStateAttribute);
+      else if (row.getAttribute(messageStateAttribute) !== state) row.setAttribute(messageStateAttribute, state);
     }
+  }
+
+  function findReadHeadings(row, details) {
+    const parts = messageText(row, details);
+    const preview = trailingMessagePreview(parts, details.name);
+    const fields = parts.filter(part => part !== preview);
+    const named = fields.filter(({ text }) => details.name.includes(text))
+      .sort((left, right) => details.name.indexOf(left.text) - details.name.indexOf(right.text) ||
+        right.text.length - left.text.length);
+    return (named.length >= 2 ? named : fields).slice(0, 2).map(({ element }) => element);
   }
 
   function readFolder(row) {
@@ -1037,8 +1070,8 @@
   function update() {
     scheduled = false;
     document.querySelectorAll(navigationSelector).forEach(updateFolders);
+    updateMessageRows();
     updateUnreadPreviewColors();
-    updateReadMessageHeadings();
     updateFolderMenu();
   }
 
@@ -1057,7 +1090,13 @@
         // Outlook can change a subject's visibility after updating the row's accessible name.
         messageRowRevisions.set(row, (messageRowRevisions.get(row) || 0) + 1);
         needsUpdate = true;
-      } else if (!messagePresentationAttributes.has(mutation.attributeName)) {
+      } else if (messagePresentationAttributes.has(mutation.attributeName)) {
+        // Opening or closing a message can reveal existing rows by changing a list wrapper.
+        for (const nestedRow of element.querySelectorAll(messageRowSelector)) {
+          messageRowRevisions.set(nestedRow, (messageRowRevisions.get(nestedRow) || 0) + 1);
+          needsUpdate = true;
+        }
+      } else {
         needsUpdate = true;
       }
     }

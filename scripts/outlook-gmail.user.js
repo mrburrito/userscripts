@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.5
+// @version      0.5.6
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -174,7 +174,7 @@
     }
 
     .outlook-gmail-visibility-chevron {
-      inset-inline-end: var(--visibility-chevron-center, 14px);
+      inset-inline-end: var(--visibility-chevron-center, 18px);
       width: 16px;
       margin-inline-end: -8px;
     }
@@ -635,7 +635,7 @@
     const text = renderedLabelBounds(label);
     const iconSelector = '.fui-MenuItem__icon, .ms-ContextualMenu-icon';
     const icon = (colorItem?.querySelector(iconSelector) || item.querySelector(iconSelector))?.getBoundingClientRect();
-    const nativeChevron = renderedMenuChevron(item, rtl) || renderedMenuChevron(colorItem, rtl);
+    const nativeChevron = renderedMenuChevron(colorItem, rtl) || renderedMenuChevron(item, rtl);
     const arrow = nativeChevron?.rect;
 
     const labelStart = rtl ? bounds.right - text.right : text.left - bounds.left;
@@ -643,17 +643,26 @@
     const arrowCenter = arrow && (rtl ? arrow.left - bounds.left : bounds.right - arrow.right) + arrow.width / 2;
     if (labelStart >= 20) trigger.style.setProperty('--visibility-label-start', `${labelStart}px`);
     if (iconCenter >= 8) trigger.style.setProperty('--visibility-icon-center', `${iconCenter}px`);
-    if (arrowCenter >= 5) trigger.style.setProperty('--visibility-chevron-center', `${arrowCenter}px`);
-
     const chevron = trigger.querySelector('.outlook-gmail-visibility-chevron');
-    if (!nativeChevron || visibilityChevrons.get(chevron) === nativeChevron.svg) return;
-    const copy = nativeChevron.svg.cloneNode(true);
-    copy.removeAttribute('id');
-    for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
+    if (!nativeChevron || arrowCenter < 5) return;
+    if (visibilityChevrons.get(chevron) !== nativeChevron.svg) {
+      const copy = nativeChevron.svg.cloneNode(true);
+      copy.removeAttribute('id');
+      for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
+      chevron.replaceChildren(copy);
+      visibilityChevrons.set(chevron, nativeChevron.svg);
+    }
+    const copy = chevron.firstElementChild;
+    copy.style.margin = '0';
     copy.style.width = `${arrow.width}px`;
     copy.style.height = `${arrow.height}px`;
-    chevron.replaceChildren(copy);
-    visibilityChevrons.set(chevron, nativeChevron.svg);
+    trigger.style.setProperty('--visibility-chevron-center', `${arrowCenter}px`);
+    // A native icon can carry transforms that shift its painted position in the new row.
+    const rendered = copy.getBoundingClientRect();
+    const shift = rendered.left + rendered.width / 2 - (arrow.left + arrow.width / 2);
+    if (Math.abs(shift) > 0.25) {
+      trigger.style.setProperty('--visibility-chevron-center', `${arrowCenter + (rtl ? -shift : shift)}px`);
+    }
   }
 
   function rememberFolderMenu(event) {

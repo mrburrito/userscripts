@@ -19,7 +19,7 @@ On iPhone or iPad, select a folder accessible through Files in the Userscripts a
 
 For a dark Outlook interface with light messages, turn on Dark mode in Outlook and select **View → Light Reading Pane** if your ribbon offers it. Outlook handles the message background and text colors together. You can also use **Turn on the lights** on an open message. [Microsoft’s dark mode guide](https://support.microsoft.com/en-us/outlook/mail/dark-mode-in-outlook)
 
-Collapsed folders use the unread counts Outlook renders. If Outlook removes a branch from the page when it collapses, the script keeps that branch’s last visible unread state for the current page. Expand the branch to refresh it or to load a branch Outlook hasn’t rendered yet. Folder count detection currently uses Outlook’s English labels.
+Collapsed folders can highlight on first load using Outlook’s local folder cache. The script reads the cache while the tab is visible and uses rendered unread counts when Outlook exposes them. If the cache is unavailable or a folder can’t be matched, the script uses the last unread state it saw in that branch. Folder count detection currently uses Outlook’s English labels.
 
 ## Add a script
 

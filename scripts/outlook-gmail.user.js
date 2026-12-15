@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.2.0
+// @version      0.3.0
 // @description  Bold unread folders and their collapsed parents in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -15,10 +15,14 @@
   'use strict';
 
   const navigationSelector = '[aria-label="Navigation pane"]';
-  const folderSelector = '[data-folder-name], [data-folder-id], [role="treeitem"], [title*=" items"], [aria-label*=" items"]';
+  const folderSelector = '[data-folder-name], [data-folder-id], [role="treeitem"], [title*=" item"], [aria-label*=" item"]';
   const unreadAttribute = 'data-outlook-gmail-unread';
   const folderLabel = /^(.*?)\s+[-–—]\s+[\d,.\s]+ items?(?:\s*\(([\d,.\s]+) unread\))?\s*$/i;
   const lastChildUnread = new WeakMap();
+  const cachedFolders = new Map();
+  const cachedFoldersByName = new Map();
+  const cachedParents = new Set();
+  const observedUnread = new Map();
 
   const style = document.createElement('style');
   style.textContent = `
@@ -49,6 +53,7 @@
     return {
       row,
       label,
+      name,
       identity: row.getAttribute('data-folder-id') || name,
       level,
       indent,
@@ -57,6 +62,18 @@
       unread: /[1-9]/.test(details[2] || ''),
       children: [],
     };
+  }
+
+  function matchCachedFolder(folder, parent, tree) {
+    const id = folder.row.getAttribute('data-folder-id');
+    if (cachedFolders.has(id)) return cachedFolders.get(id);
+
+    const mailbox = tree.getAttribute('aria-label')?.toLowerCase();
+    const matches = (cachedFoldersByName.get(folder.name.toLowerCase()) || []).filter(candidate =>
+      (!parent?.cachedFolder || candidate.parentId === parent.cachedFolder.id) &&
+      (!mailbox?.includes('@') || !candidate.mailbox || mailbox === candidate.mailbox)
+    );
+    if (matches.length === 1) return matches[0];
   }
 
   function updateFolders(navigation) {
@@ -85,7 +102,27 @@
         }
       }
       parent?.children.push(folder);
+      folder.cachedFolder = matchCachedFolder(folder, parent, tree);
       ancestors.push(folder);
+    }
+
+    // Keep newer sidebar counts after collapse until the cache catches up.
+    for (const { cachedFolder, unread } of folders) {
+      if (!cachedFolder) continue;
+      if (unread === (cachedFolder.unreadCount > 0)) {
+        observedUnread.delete(cachedFolder.id);
+      } else {
+        observedUnread.set(cachedFolder.id, { unread, cachedCount: cachedFolder.unreadCount });
+      }
+    }
+    const cachedUnreadParents = new Set();
+    for (const folder of cachedFolders.values()) {
+      if (!(observedUnread.get(folder.id)?.unread ?? (folder.unreadCount > 0))) continue;
+      let parentId = folder.parentId;
+      while (parentId && !cachedUnreadParents.has(parentId)) {
+        cachedUnreadParents.add(parentId);
+        parentId = cachedFolders.get(parentId)?.parentId;
+      }
     }
 
     const boldLabels = new Set();
@@ -95,7 +132,10 @@
       const remembered = previous?.identity === folder.identity ? previous : null;
       const collapsed = folder.expanded === 'false' ||
         (!folder.expanded && remembered?.hasChildren && !folder.children.length);
-      const hiddenUnread = collapsed && !folder.children.length && remembered?.unread;
+      const cachedId = folder.cachedFolder?.id;
+      const hiddenUnread = collapsed && !folder.children.length && (cachedParents.has(cachedId)
+        ? cachedUnreadParents.has(cachedId)
+        : remembered?.unread);
 
       if (!collapsed || folder.children.length) {
         lastChildUnread.set(folder.row, {
@@ -117,6 +157,70 @@
     }
   }
 
+  function readFolderDatabase(name) {
+    return new Promise(resolve => {
+      const opening = indexedDB.open(name);
+      opening.onupgradeneeded = () => opening.transaction.abort();
+      opening.onerror = () => resolve([]);
+      opening.onsuccess = () => {
+        const database = opening.result;
+        try {
+          if (!database.objectStoreNames.contains('folders')) {
+            resolve([]);
+            return;
+          }
+          const request = database.transaction('folders', 'readonly').objectStore('folders').getAll();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => resolve([]);
+        } catch {
+          resolve([]);
+        } finally {
+          database.close();
+        }
+      };
+    });
+  }
+
+  let refreshing = false;
+  async function refreshFolderCache() {
+    if (refreshing || document.hidden || !window.indexedDB?.databases) return;
+    refreshing = true;
+    try {
+      // Outlook keeps its own folder inventory in IndexedDB, including hidden rows.
+      const databases = await indexedDB.databases();
+      const records = await Promise.all(databases
+        .filter(({ name }) => name?.startsWith('owa-offline-data-'))
+        .map(({ name }) => readFolderDatabase(name)));
+      cachedFolders.clear();
+      cachedFoldersByName.clear();
+      cachedParents.clear();
+      for (const record of records.flat()) {
+        if (typeof record?.id !== 'string' || typeof record.displayName !== 'string') continue;
+        const mailbox = record.mailboxInfo?.mailboxSmtpAddress;
+        cachedFolders.set(record.id, {
+          id: record.id,
+          name: record.displayName.toLowerCase(),
+          parentId: record.parentFolderId,
+          mailbox: typeof mailbox === 'string' ? mailbox.toLowerCase() : undefined,
+          unreadCount: Number.isFinite(record.UnreadCount) ? record.UnreadCount : 0,
+        });
+      }
+      for (const folder of cachedFolders.values()) {
+        if (!cachedFoldersByName.has(folder.name)) cachedFoldersByName.set(folder.name, []);
+        cachedFoldersByName.get(folder.name).push(folder);
+        if (folder.parentId) cachedParents.add(folder.parentId);
+      }
+      for (const [id, observation] of observedUnread) {
+        if (cachedFolders.get(id)?.unreadCount !== observation.cachedCount) observedUnread.delete(id);
+      }
+      scheduleUpdate();
+    } catch {
+      // Keep DOM highlighting available if a browser or Outlook build has no usable cache.
+    } finally {
+      refreshing = false;
+    }
+  }
+
   let scheduled = false;
 
   function update() {
@@ -124,11 +228,13 @@
     document.querySelectorAll(navigationSelector).forEach(updateFolders);
   }
 
-  new MutationObserver(() => {
+  function scheduleUpdate() {
     if (scheduled) return;
     scheduled = true;
     requestAnimationFrame(update);
-  }).observe(document.body, {
+  }
+
+  new MutationObserver(scheduleUpdate).observe(document.body, {
     subtree: true,
     childList: true,
     characterData: true,
@@ -136,4 +242,7 @@
     attributeFilter: ['title', 'aria-label', 'aria-expanded', 'aria-level', 'data-folder-id'],
   });
   update();
+  refreshFolderCache();
+  window.setInterval(refreshFolderCache, 15000);
+  document.addEventListener('visibilitychange', refreshFolderCache);
 })();

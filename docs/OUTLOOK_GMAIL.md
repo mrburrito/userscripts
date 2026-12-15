@@ -42,3 +42,13 @@ Follow the [Safari Userscripts setup](../README.md#set-up-safari-on-macos) and k
 The script softens the dividers between messages and hides the **From**, **Subject**, and **Received** column headers. Use the sort and filter controls above the message list.
 
 The script bolds unread folders and collapsed parents with unread descendants. It can highlight a collapsed parent on first load when Outlook’s local folder cache contains a matching record. If the cache is unavailable or a folder can’t be matched, expand that branch once so the script can learn its current unread state. The script currently recognizes English Outlook folder and column labels.
+
+### Folder visibility
+
+Right-click a folder and open **Visibility** to choose **Show**, **Show if Unread**, or **Hide**. Outlook Web Gmail tweaks saves the preference in this browser. Subfolders inherit their parent’s setting until you choose a different one. Select **Use parent setting** to restore inheritance.
+
+- **Show** keeps the branch visible.
+- **Show if Unread** shows the branch when the folder or any descendant has unread mail.
+- **Hide** keeps the branch out of the folder list unless a descendant qualifies to be shown. For example, an unread subfolder set to **Show if Unread** brings its hidden parent back into the list.
+
+Visible parents show all their children when expanded. Use **More** below the folder list to reveal hidden branches temporarily and **Less** to return to your visibility settings.

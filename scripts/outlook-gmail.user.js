@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.4.0
-// @description  Bold unread folders and simplify the message list in Outlook Web.
+// @version      0.5.0
+// @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
 // @match        https://outlook.office365.com/mail/*
@@ -17,12 +17,46 @@
   const navigationSelector = '[aria-label="Navigation pane"]';
   const folderSelector = '[data-folder-name], [data-folder-id], [role="treeitem"], [title*=" item"], [aria-label*=" item"]';
   const unreadAttribute = 'data-outlook-gmail-unread';
+  const hiddenAttribute = 'data-outlook-gmail-hidden-folder';
   const folderLabel = /^(.*?)\s+[-–—]\s+[\d,.\s]+ items?(?:\s*\(([\d,.\s]+) unread\))?\s*$/i;
+  const visibilityStorageKey = 'outlook-gmail.folder-visibility';
+  const visibilityChoices = new Map([['show', 'Show'], ['unread', 'Show if Unread'], ['hide', 'Hide']]);
+  const folderKeys = new WeakMap();
+  const folderPositions = new WeakMap();
+  const folderControls = new WeakMap();
   const lastChildUnread = new WeakMap();
   const cachedFolders = new Map();
   const cachedFoldersByName = new Map();
-  const cachedParents = new Set();
+  const cachedChildren = new Map();
   const observedUnread = new Map();
+  let visibility = new Map();
+
+  function readVisibility() {
+    const saved = JSON.parse(localStorage.getItem(visibilityStorageKey) || '{}');
+    return new Map(Object.entries(saved || {}).filter(([, value]) => visibilityChoices.has(value)));
+  }
+
+  try {
+    visibility = readVisibility();
+  } catch {
+    // Folder visibility can still be adjusted for the current page.
+  }
+
+  function setFolderVisibility(key, choice) {
+    try {
+      visibility = readVisibility();
+    } catch {
+      // Use the most recent in-memory settings if storage is unavailable.
+    }
+    if (choice === 'inherit') visibility.delete(key);
+    else visibility.set(key, choice);
+    try {
+      localStorage.setItem(visibilityStorageKey, JSON.stringify(Object.fromEntries(visibility)));
+    } catch {
+      // Keep the selection for the current page if saving fails.
+    }
+    scheduleUpdate();
+  }
 
   const style = document.createElement('style');
   style.textContent = `
@@ -32,6 +66,50 @@
 
     .dark [${unreadAttribute}] {
       color: var(--themePrimary, var(--colorBrandForeground1, inherit)) !important;
+    }
+
+    [${hiddenAttribute}] {
+      display: none !important;
+    }
+
+    .outlook-gmail-more, .outlook-gmail-visibility button {
+      background: transparent;
+      border: 0;
+      border-radius: 4px;
+      color: inherit;
+      font: inherit;
+      text-align: start;
+      cursor: pointer;
+    }
+
+    .outlook-gmail-more {
+      margin: 2px 8px;
+      padding: 4px 12px;
+    }
+
+    .outlook-gmail-visibility button {
+      display: block;
+      min-height: 32px;
+      padding: 4px 12px;
+      width: 100%;
+    }
+
+    .outlook-gmail-more:hover, .outlook-gmail-visibility button:hover {
+      background: var(--colorNeutralBackground1Hover, color-mix(in srgb, currentColor 10%, transparent));
+    }
+
+    .outlook-gmail-visibility [role="menu"] {
+      padding-inline-start: 12px;
+    }
+
+    .outlook-gmail-visibility [role="menuitemradio"]::before {
+      content: '\\2713';
+      visibility: hidden;
+      margin-inline-end: 8px;
+    }
+
+    .outlook-gmail-visibility [aria-checked="true"]::before {
+      visibility: visible;
     }
 
     [data-app-section="MessageList"] [role="option"][data-focusable-row] {
@@ -56,6 +134,8 @@
     const level = Number(row.getAttribute('aria-level'));
     const position = label.getBoundingClientRect();
     const indent = getComputedStyle(label).direction === 'rtl' ? -position.right : position.left;
+    if (position.width > 0) folderPositions.set(row, indent);
+    const knownIndent = folderPositions.get(row);
     const expansion = row.getAttribute('aria-expanded') ||
       row.querySelector(':scope > [aria-expanded], :scope > * > button[aria-expanded]')?.getAttribute('aria-expanded');
 
@@ -65,24 +145,97 @@
       name,
       identity: row.getAttribute('data-folder-id') || name,
       level,
-      indent,
-      laidOut: position.width > 0,
+      indent: knownIndent,
+      laidOut: knownIndent !== undefined,
       expanded: expansion,
       unread: /[1-9]/.test(details[2] || ''),
       children: [],
     };
   }
 
+  function treeLabel(tree) {
+    const labelId = tree.getAttribute('aria-labelledby')?.trim().split(/\s+/)[0];
+    return tree.getAttribute('aria-label')?.trim() || document.getElementById(labelId)?.textContent.trim() || '';
+  }
+
   function matchCachedFolder(folder, parent, tree) {
     const id = folder.row.getAttribute('data-folder-id');
     if (cachedFolders.has(id)) return cachedFolders.get(id);
 
-    const mailbox = tree.getAttribute('aria-label')?.toLowerCase();
+    const scope = treeLabel(tree).toLowerCase();
+    const mailbox = /^\S+@\S+$/.test(scope) ? scope : '';
     const matches = (cachedFoldersByName.get(folder.name.toLowerCase()) || []).filter(candidate =>
       (!parent?.cachedFolder || candidate.parentId === parent.cachedFolder.id) &&
-      (!mailbox?.includes('@') || !candidate.mailbox || mailbox === candidate.mailbox)
+      (!mailbox || !candidate.mailbox || mailbox === candidate.mailbox)
     );
     if (matches.length === 1) return matches[0];
+  }
+
+  function updateFolderVisibility(navigation, folders) {
+    let controls = folderControls.get(navigation);
+    let hasHiddenFolders = false;
+    for (const folder of folders) {
+      folder.visibleBranch = folder.matchesVisibility || Boolean(folder.parent?.visibleBranch);
+      hasHiddenFolders ||= !folder.visibleBranch;
+      folder.row.toggleAttribute(hiddenAttribute, !folder.visibleBranch && !controls?.shown);
+    }
+
+    if (!hasHiddenFolders) {
+      controls?.button.remove();
+      if (controls) controls.shown = false;
+      return;
+    }
+
+    if (!controls) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'outlook-gmail-more';
+      controls = { button, shown: false };
+      folderControls.set(navigation, controls);
+      button.addEventListener('click', () => {
+        controls.shown = !controls.shown;
+        scheduleUpdate();
+      });
+    }
+
+    const { button, shown } = controls;
+    const text = shown ? '▴ Less' : '▾ More';
+    if (button.textContent !== text) button.textContent = text;
+    if (button.getAttribute('aria-expanded') !== String(shown)) button.setAttribute('aria-expanded', String(shown));
+    const last = folders.at(-1);
+    let anchor = last.row;
+    if (last.tree !== navigation) {
+      while (anchor.parentElement !== last.tree) anchor = anchor.parentElement;
+    } else if (anchor.parentElement.matches('[draggable]')) {
+      anchor = anchor.parentElement;
+    }
+    for (let ancestor = anchor.parentElement; ancestor && ancestor !== navigation; ancestor = ancestor.parentElement) {
+      if (ancestor.matches('[role="treeitem"]')) anchor = ancestor;
+    }
+    if (anchor.nextElementSibling !== button) anchor.after(button);
+  }
+
+  function shouldShow(choice, unread) {
+    return choice === 'show' || (choice === 'unread' && unread);
+  }
+
+  function hasMatchingCachedOverride(folder, unreadParents) {
+    if (!folder.cachedFolder) return false;
+    const seen = new Set();
+    const pending = [{ id: folder.cachedFolder.id, path: folder.path }];
+    while (pending.length) {
+      const { id, path } = pending.pop();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      for (const child of cachedChildren.get(id) || []) {
+        const childPath = [...path, child.displayName];
+        const childChoice = visibility.get(`id:${child.id}`) || visibility.get(JSON.stringify(childPath));
+        const ownUnread = observedUnread.get(child.id)?.unread ?? (child.unreadCount > 0);
+        if (shouldShow(childChoice, ownUnread || unreadParents.has(child.id))) return true;
+        pending.push({ id: child.id, path: childPath });
+      }
+    }
+    return false;
   }
 
   function updateFolders(navigation) {
@@ -92,7 +245,8 @@
     let tree;
 
     for (const folder of folders) {
-      const currentTree = folder.row.closest('[role="tree"], [role="group"][aria-label]') || navigation;
+      const section = folder.row.closest('[role="tree"], [role="group"]:is([aria-label], [aria-labelledby])');
+      const currentTree = navigation.contains(section) ? section : navigation;
       if (currentTree !== tree) ancestors.length = 0;
       tree = currentTree;
 
@@ -111,6 +265,15 @@
         }
       }
       parent?.children.push(folder);
+      folder.parent = parent;
+      folder.tree = tree;
+      folder.path = [...(parent?.path || [treeLabel(tree)]), folder.name];
+      const id = folder.row.getAttribute('data-folder-id');
+      folder.key = id ? `id:${id}` : JSON.stringify(folder.path);
+      const inherited = parent?.visibility || 'show';
+      folder.explicitVisibility = visibility.get(folder.key);
+      folder.visibility = folder.explicitVisibility || inherited;
+      folderKeys.set(folder.row, { key: folder.key, inherited: parent ? inherited : null });
       folder.cachedFolder = matchCachedFolder(folder, parent, tree);
       ancestors.push(folder);
     }
@@ -135,26 +298,33 @@
     }
 
     const boldLabels = new Set();
-    for (const folder of folders.reverse()) {
+    for (const folder of [...folders].reverse()) {
       const childUnread = folder.children.some(child => child.subtreeUnread);
       const previous = lastChildUnread.get(folder.row);
       const remembered = previous?.identity === folder.identity ? previous : null;
       const collapsed = folder.expanded === 'false' ||
         (!folder.expanded && remembered?.hasChildren && !folder.children.length);
       const cachedId = folder.cachedFolder?.id;
-      const hiddenUnread = collapsed && !folder.children.length && (cachedParents.has(cachedId)
+      const hiddenUnread = collapsed && !folder.children.length && (cachedChildren.has(cachedId)
         ? cachedUnreadParents.has(cachedId)
         : remembered?.unread);
+      const childOverride = folder.children.some(child => child.matchesOverride) ||
+        (collapsed && !folder.children.length && (cachedChildren.has(cachedId)
+          ? hasMatchingCachedOverride(folder, cachedUnreadParents)
+          : remembered?.childOverride));
 
       if (!collapsed || folder.children.length) {
         lastChildUnread.set(folder.row, {
           identity: folder.identity,
           hasChildren: folder.children.length > 0,
           unread: childUnread,
+          childOverride,
         });
       }
 
       folder.subtreeUnread = folder.unread || childUnread || hiddenUnread;
+      folder.matchesOverride = shouldShow(folder.explicitVisibility, folder.subtreeUnread) || childOverride;
+      folder.matchesVisibility = shouldShow(folder.visibility, folder.subtreeUnread) || childOverride;
       if (folder.unread || (collapsed && folder.subtreeUnread)) boldLabels.add(folder.label);
     }
 
@@ -164,6 +334,113 @@
     for (const label of boldLabels) {
       if (!label.hasAttribute(unreadAttribute)) label.setAttribute(unreadAttribute, '');
     }
+    updateFolderVisibility(navigation, folders);
+  }
+
+  const outlookMenuSelector = '.fui-MenuList[role="menu"]';
+  let pendingFolderMenu;
+
+  function rememberFolderMenu(event) {
+    let row = event.target.closest?.(folderSelector);
+    while (row && !folderKeys.has(row)) row = row.parentElement?.closest(folderSelector);
+    if (!row?.closest(navigationSelector)) return;
+    pendingFolderMenu = {
+      folder: folderKeys.get(row),
+      existing: new Set([...document.querySelectorAll(outlookMenuSelector)].filter(menu => menu.getClientRects().length)),
+      deadline: performance.now() + 2000,
+    };
+    scheduleUpdate();
+  }
+
+  function addVisibilitySubmenu(menu, { key, inherited }) {
+    const group = document.createElement('div');
+    group.className = 'outlook-gmail-visibility';
+    group.setAttribute('role', 'presentation');
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.textContent = 'Visibility ›';
+    trigger.setAttribute('role', 'menuitem');
+    trigger.setAttribute('aria-label', 'Visibility');
+    trigger.setAttribute('aria-haspopup', 'menu');
+    trigger.setAttribute('aria-expanded', 'false');
+
+    const submenu = document.createElement('div');
+    submenu.setAttribute('role', 'menu');
+    submenu.setAttribute('aria-label', 'Visibility');
+    submenu.hidden = true;
+    const current = visibility.get(key) || (inherited ? 'inherit' : 'show');
+    const choices = [...visibilityChoices];
+    if (inherited) choices.push(['inherit', `Use parent setting (${visibilityChoices.get(inherited)})`]);
+    const options = [];
+    for (const [choice, label] of choices) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.textContent = label;
+      option.setAttribute('role', 'menuitemradio');
+      option.setAttribute('aria-checked', String(choice === current));
+      option.addEventListener('click', event => {
+        event.stopPropagation();
+        setFolderVisibility(key, choice);
+        for (const item of options) item.setAttribute('aria-checked', String(item === option));
+        closeSubmenu();
+        trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      });
+      options.push(option);
+      submenu.append(option);
+    }
+
+    function closeSubmenu() {
+      submenu.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.focus();
+    }
+
+    function openSubmenu() {
+      submenu.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      options.find(option => option.getAttribute('aria-checked') === 'true')?.focus();
+    }
+
+    trigger.addEventListener('click', event => {
+      event.stopPropagation();
+      if (submenu.hidden) openSubmenu();
+      else closeSubmenu();
+    });
+    group.addEventListener('keydown', event => {
+      const rtl = getComputedStyle(group).direction === 'rtl';
+      const openKey = rtl ? 'ArrowLeft' : 'ArrowRight';
+      const closeKey = rtl ? 'ArrowRight' : 'ArrowLeft';
+      const index = options.indexOf(event.target);
+      if (event.target === trigger && event.key === openKey) {
+        openSubmenu();
+      } else if (!submenu.hidden && (event.key === closeKey || event.key === 'Escape')) {
+        closeSubmenu();
+      } else if (index >= 0 && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        options[(index + step + options.length) % options.length].focus();
+      } else {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+    });
+
+    group.append(trigger, submenu);
+    menu.append(group);
+  }
+
+  function updateFolderMenu() {
+    if (!pendingFolderMenu) return;
+    if (performance.now() > pendingFolderMenu.deadline) {
+      pendingFolderMenu = undefined;
+      return;
+    }
+    const menu = [...document.querySelectorAll(outlookMenuSelector)].find(candidate =>
+      !pendingFolderMenu.existing.has(candidate) && candidate.getClientRects().length &&
+      /Create new subfolder|Mark all as read|Remove from Favorites/i.test(candidate.textContent));
+    if (!menu) return;
+    addVisibilitySubmenu(menu, pendingFolderMenu.folder);
+    pendingFolderMenu = undefined;
   }
 
   function readFolderDatabase(name) {
@@ -202,13 +479,14 @@
         .map(({ name }) => readFolderDatabase(name)));
       cachedFolders.clear();
       cachedFoldersByName.clear();
-      cachedParents.clear();
+      cachedChildren.clear();
       for (const record of records.flat()) {
         if (typeof record?.id !== 'string' || typeof record.displayName !== 'string') continue;
         const mailbox = record.mailboxInfo?.mailboxSmtpAddress;
         cachedFolders.set(record.id, {
           id: record.id,
           name: record.displayName.toLowerCase(),
+          displayName: record.displayName,
           parentId: record.parentFolderId,
           mailbox: typeof mailbox === 'string' ? mailbox.toLowerCase() : undefined,
           unreadCount: Number.isFinite(record.UnreadCount) ? record.UnreadCount : 0,
@@ -217,7 +495,10 @@
       for (const folder of cachedFolders.values()) {
         if (!cachedFoldersByName.has(folder.name)) cachedFoldersByName.set(folder.name, []);
         cachedFoldersByName.get(folder.name).push(folder);
-        if (folder.parentId) cachedParents.add(folder.parentId);
+        if (folder.parentId) {
+          if (!cachedChildren.has(folder.parentId)) cachedChildren.set(folder.parentId, []);
+          cachedChildren.get(folder.parentId).push(folder);
+        }
       }
       for (const [id, observation] of observedUnread) {
         if (cachedFolders.get(id)?.unreadCount !== observation.cachedCount) observedUnread.delete(id);
@@ -235,6 +516,7 @@
   function update() {
     scheduled = false;
     document.querySelectorAll(navigationSelector).forEach(updateFolders);
+    updateFolderMenu();
   }
 
   function scheduleUpdate() {
@@ -249,6 +531,19 @@
     characterData: true,
     attributes: true,
     attributeFilter: ['title', 'aria-label', 'aria-expanded', 'aria-level', 'data-folder-id'],
+  });
+  document.addEventListener('contextmenu', rememberFolderMenu, true);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) rememberFolderMenu(event);
+  }, true);
+  window.addEventListener('storage', event => {
+    if (event.key !== visibilityStorageKey && event.key !== null) return;
+    try {
+      visibility = readVisibility();
+      scheduleUpdate();
+    } catch {
+      // Keep the current settings if another tab supplied invalid data.
+    }
   });
   update();
   refreshFolderCache();

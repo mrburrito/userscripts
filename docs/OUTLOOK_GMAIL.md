@@ -31,12 +31,14 @@ Open **Settings → Mail → Message List** and choose the options you prefer. S
 - Turn off **Show attachment previews** for a more compact message list.
 - Turn off **Show date headers** to remove headings such as **Today** and **Yesterday**.
 
-### Accessibility
+### Gmail keyboard shortcuts
 
 For Gmail keyboard shortcuts, open **Settings → General → Accessibility**. Under **Keyboard shortcuts**, select **Gmail**, then select **Save**. Press `Shift`+`?` in Outlook to see the available shortcuts. [Microsoft’s keyboard shortcuts guide](https://support.microsoft.com/en-us/accessibility/outlook/keyboard-shortcuts-for-outlook)
 
-## Install the unread-folder userscript
+## Install the Outlook userscript
 
 Follow the [Safari Userscripts setup](../README.md#set-up-safari-on-macos) and keep `outlook-gmail.user.js` directly in `scripts/`. Open Outlook on the web, confirm **Outlook Web Gmail tweaks** is enabled in the Userscripts popup, and reload the page.
 
-The script bolds unread folders and collapsed parents with unread descendants. It can highlight a collapsed parent on first load when Outlook’s local folder cache contains a matching record. If the cache is unavailable or a folder can’t be matched, expand that branch once so the script can learn its current unread state. The script currently recognizes English Outlook folder labels.
+The script softens the dividers between messages and hides the **From**, **Subject**, and **Received** column headers. Use the sort and filter controls above the message list.
+
+The script bolds unread folders and collapsed parents with unread descendants. It can highlight a collapsed parent on first load when Outlook’s local folder cache contains a matching record. If the cache is unavailable or a folder can’t be matched, expand that branch once so the script can learn its current unread state. The script currently recognizes English Outlook folder and column labels.

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.3.1
-// @description  Bold unread folders and their collapsed parents in Outlook Web.
+// @version      0.4.0
+// @description  Bold unread folders and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
 // @match        https://outlook.office365.com/mail/*
@@ -32,6 +32,15 @@
 
     .dark [${unreadAttribute}] {
       color: var(--themePrimary, var(--colorBrandForeground1, inherit)) !important;
+    }
+
+    [data-app-section="MessageList"] [role="option"][data-focusable-row] {
+      border-bottom-color: color-mix(in srgb, currentColor 10%, transparent) !important;
+    }
+
+    [data-app-section="MessageList"]
+    div:has(> button[aria-label="Sort message list by From" i]):has(> button[aria-label="Sort message list by Subject" i]):has(> button[aria-label="Sort message list by Received" i]) {
+      display: none !important;
     }
   `;
   document.head.append(style);

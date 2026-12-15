@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.3
+// @version      0.5.4
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -154,15 +154,29 @@
     }
 
     .outlook-gmail-visibility > [role="menuitem"] {
+      position: relative;
+      padding-inline-start: var(--visibility-label-start, 34px);
+      padding-inline-end: 30px;
+    }
+
+    .outlook-gmail-visibility-eye, .outlook-gmail-visibility-chevron {
+      position: absolute;
+      inset-block-start: 50%;
       display: grid;
-      grid-template-columns: 20px minmax(0, 1fr) 16px;
-      align-items: center;
-      gap: 8px;
+      place-items: center;
+      transform: translateY(-50%);
     }
 
     .outlook-gmail-visibility-eye {
-      display: grid;
-      place-items: center;
+      inset-inline-start: var(--visibility-icon-center, 16px);
+      width: 20px;
+      margin-inline-start: -10px;
+    }
+
+    .outlook-gmail-visibility-chevron {
+      inset-inline-end: var(--visibility-chevron-center, 14px);
+      width: 16px;
+      margin-inline-end: -8px;
     }
 
     .outlook-gmail-visibility-eye::before, .outlook-gmail-visibility-eye::after {
@@ -185,17 +199,16 @@
       border-radius: 50%;
     }
 
-    .outlook-gmail-visibility > [role="menuitem"]::after {
+    .outlook-gmail-visibility-chevron:empty::after {
       content: '';
-      justify-self: center;
-      width: 8px;
-      height: 8px;
+      width: 6px;
+      height: 6px;
       border: solid currentColor;
-      border-width: 1.5px 1.5px 0 0;
+      border-width: 1.25px 1.25px 0 0;
       transform: rotate(45deg);
     }
 
-    .outlook-gmail-visibility > [role="menuitem"]:dir(rtl)::after {
+    .outlook-gmail-visibility-chevron:dir(rtl):empty::after {
       transform: rotate(-135deg);
     }
 
@@ -545,6 +558,7 @@
   }
 
   const outlookMenuSelector = '.fui-MenuList[role="menu"]';
+  const visibilityChevrons = new WeakMap();
   let pendingFolderMenu;
   let activeFolderMenu;
 
@@ -558,7 +572,8 @@
       return [element.getAttribute('aria-label'), element.getAttribute('title'), label, element.textContent]
         .some(value => value && pattern.test(value));
     });
-    const label = findLabel(/change\s*folder\s*count/i) || findLabel(/change\s*colou?r/i);
+    const colorLabel = findLabel(/change\s*colou?r/i);
+    const label = findLabel(/change\s*folder\s*count/i) || colorLabel;
     if (!label) {
       if (!menu.contains(group)) menu.append(group);
       return;
@@ -566,7 +581,9 @@
 
     let entry = label.closest(itemSelector) || label;
     if (!menu.contains(entry) || entry === menu) entry = label;
-    const appearance = getComputedStyle(entry.querySelector('.fui-MenuItem__content') || label);
+    const nativeItem = entry;
+    const nativeLabel = nativeItem.querySelector('.fui-MenuItem__content') || label;
+    const appearance = getComputedStyle(nativeLabel);
     for (const property of ['color', 'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing']) {
       group.style.setProperty(property, appearance.getPropertyValue(property));
     }
@@ -576,6 +593,36 @@
       entry = entry.parentElement;
     }
     if (entry.nextElementSibling !== group) entry.after(group);
+    alignVisibilityIcons(group, nativeLabel, nativeItem, colorLabel?.closest(itemSelector));
+  }
+
+  function alignVisibilityIcons(group, label, item, colorItem) {
+    const trigger = group.firstElementChild;
+    const bounds = trigger.getBoundingClientRect();
+    const rtl = getComputedStyle(trigger).direction === 'rtl';
+    const text = label.getBoundingClientRect();
+    const iconSelector = '.fui-MenuItem__icon, .ms-ContextualMenu-icon';
+    const icon = (colorItem?.querySelector(iconSelector) || item.querySelector(iconSelector))?.getBoundingClientRect();
+    const indicator = item.querySelector('.fui-MenuItem__submenuIndicator, .ms-ContextualMenu-submenuIcon');
+    const nativeChevron = indicator?.querySelector('svg') || (indicator?.matches('svg') ? indicator : null);
+    const arrow = (nativeChevron || indicator)?.getBoundingClientRect();
+
+    const labelStart = rtl ? bounds.right - text.right : text.left - bounds.left;
+    const iconCenter = icon && (rtl ? bounds.right - icon.right : icon.left - bounds.left) + icon.width / 2;
+    const arrowCenter = arrow && (rtl ? arrow.left - bounds.left : bounds.right - arrow.right) + arrow.width / 2;
+    if (labelStart >= 20) trigger.style.setProperty('--visibility-label-start', `${labelStart}px`);
+    if (iconCenter >= 8) trigger.style.setProperty('--visibility-icon-center', `${iconCenter}px`);
+    if (arrowCenter >= 5) trigger.style.setProperty('--visibility-chevron-center', `${arrowCenter}px`);
+
+    const chevron = trigger.querySelector('.outlook-gmail-visibility-chevron');
+    if (!nativeChevron || !arrow.width || !arrow.height || visibilityChevrons.get(chevron) === nativeChevron) return;
+    const copy = nativeChevron.cloneNode(true);
+    copy.removeAttribute('id');
+    for (const node of copy.querySelectorAll('[id]')) node.removeAttribute('id');
+    copy.style.width = `${arrow.width}px`;
+    copy.style.height = `${arrow.height}px`;
+    chevron.replaceChildren(copy);
+    visibilityChevrons.set(chevron, nativeChevron);
   }
 
   function rememberFolderMenu(event) {
@@ -601,6 +648,10 @@
     eye.className = 'outlook-gmail-visibility-eye';
     eye.setAttribute('aria-hidden', 'true');
     trigger.prepend(eye);
+    const chevron = document.createElement('span');
+    chevron.className = 'outlook-gmail-visibility-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    trigger.append(chevron);
     trigger.setAttribute('role', 'menuitem');
     trigger.setAttribute('aria-label', 'Visibility');
     trigger.setAttribute('aria-haspopup', 'menu');

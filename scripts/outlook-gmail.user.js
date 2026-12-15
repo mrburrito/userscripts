@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.0
+// @version      0.5.1
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -98,17 +98,51 @@
       background: var(--colorNeutralBackground1Hover, color-mix(in srgb, currentColor 10%, transparent));
     }
 
-    .outlook-gmail-visibility [role="menu"] {
-      padding-inline-start: 12px;
+    .outlook-gmail-visibility > [role="menuitem"] {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
     }
 
-    .outlook-gmail-visibility [role="menuitemradio"]::before {
-      content: '\\2713';
+    .outlook-gmail-visibility > [role="menuitem"]::after {
+      content: '';
+      width: 5px;
+      height: 5px;
+      border: solid currentColor;
+      border-width: 1px 1px 0 0;
+      transform: rotate(45deg);
+    }
+
+    .outlook-gmail-visibility > [role="menuitem"]:dir(rtl)::after {
+      transform: rotate(-135deg);
+    }
+
+    .outlook-gmail-visibility-panel {
+      position: fixed;
+      inset: auto;
+      z-index: 1000;
+      box-sizing: border-box;
+      min-width: min(160px, calc(100vw - 16px));
+      max-width: calc(100vw - 16px);
+      max-height: calc(100vh - 16px);
+      overflow: auto;
+      margin: 0;
+      padding: 4px;
+      border: 1px solid var(--colorNeutralStroke2, color-mix(in srgb, currentColor 16%, transparent));
+      border-radius: var(--borderRadiusMedium, 4px);
+      background: var(--colorNeutralBackground1, var(--neutralPrimarySurface, Canvas));
+      box-shadow: var(--shadow16, 0 4px 16px rgb(0 0 0 / 22%));
+      color: inherit;
+      font: inherit;
+    }
+
+    .outlook-gmail-visibility-check {
       visibility: hidden;
       margin-inline-end: 8px;
     }
 
-    .outlook-gmail-visibility [aria-checked="true"]::before {
+    .outlook-gmail-visibility [aria-checked="true"] .outlook-gmail-visibility-check {
       visibility: visible;
     }
 
@@ -358,16 +392,19 @@
     group.setAttribute('role', 'presentation');
     const trigger = document.createElement('button');
     trigger.type = 'button';
-    trigger.textContent = 'Visibility ›';
+    trigger.textContent = 'Visibility';
     trigger.setAttribute('role', 'menuitem');
     trigger.setAttribute('aria-label', 'Visibility');
     trigger.setAttribute('aria-haspopup', 'menu');
     trigger.setAttribute('aria-expanded', 'false');
 
     const submenu = document.createElement('div');
+    submenu.className = 'outlook-gmail-visibility-panel';
     submenu.setAttribute('role', 'menu');
     submenu.setAttribute('aria-label', 'Visibility');
+    submenu.setAttribute('popover', 'manual');
     submenu.hidden = true;
+    let dismissTimer;
     const current = visibility.get(key) || (inherited ? 'inherit' : 'show');
     const choices = [...visibilityChoices];
     if (inherited) choices.push(['inherit', `Use parent setting (${visibilityChoices.get(inherited)})`]);
@@ -376,6 +413,11 @@
       const option = document.createElement('button');
       option.type = 'button';
       option.textContent = label;
+      const check = document.createElement('span');
+      check.className = 'outlook-gmail-visibility-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.textContent = '✓';
+      option.prepend(check);
       option.setAttribute('role', 'menuitemradio');
       option.setAttribute('aria-checked', String(choice === current));
       option.addEventListener('click', event => {
@@ -389,23 +431,50 @@
       submenu.append(option);
     }
 
-    function closeSubmenu() {
+    function closeSubmenu(restoreFocus = true) {
+      clearTimeout(dismissTimer);
+      if (submenu.hidden) return;
+      submenu.hidePopover?.();
       submenu.hidden = true;
       trigger.setAttribute('aria-expanded', 'false');
-      trigger.focus();
+      if (restoreFocus) trigger.focus();
     }
 
-    function openSubmenu() {
-      submenu.hidden = false;
-      trigger.setAttribute('aria-expanded', 'true');
-      options.find(option => option.getAttribute('aria-checked') === 'true')?.focus();
+    function openSubmenu(moveFocus = true) {
+      clearTimeout(dismissTimer);
+      if (submenu.hidden) {
+        submenu.hidden = false;
+        submenu.showPopover?.();
+        trigger.setAttribute('aria-expanded', 'true');
+
+        const row = trigger.getBoundingClientRect();
+        const parent = (menu.closest('.fui-MenuPopover') || menu).getBoundingClientRect();
+        const { width, height } = submenu.getBoundingClientRect();
+        const rtl = getComputedStyle(trigger).direction === 'rtl';
+        const start = parent.left - width;
+        const end = parent.right;
+        const left = rtl ? (start >= 8 ? start : end) : (end + width <= innerWidth - 8 ? end : start);
+        submenu.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
+        submenu.style.top = `${Math.max(8, Math.min(row.top, innerHeight - height - 8))}px`;
+      }
+      if (moveFocus) options.find(option => option.getAttribute('aria-checked') === 'true')?.focus();
     }
 
     trigger.addEventListener('click', event => {
       event.stopPropagation();
-      if (submenu.hidden) openSubmenu();
-      else closeSubmenu();
+      openSubmenu();
     });
+    trigger.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'mouse') openSubmenu(false);
+    });
+    submenu.addEventListener('pointerenter', () => clearTimeout(dismissTimer));
+    for (const item of [trigger, submenu]) {
+      item.addEventListener('pointerleave', event => {
+        if (event.pointerType !== 'mouse') return;
+        clearTimeout(dismissTimer);
+        dismissTimer = setTimeout(() => closeSubmenu(submenu.contains(document.activeElement)), 180);
+      });
+    }
     group.addEventListener('keydown', event => {
       const rtl = getComputedStyle(group).direction === 'rtl';
       const openKey = rtl ? 'ArrowLeft' : 'ArrowRight';
@@ -426,7 +495,17 @@
     });
 
     group.append(trigger, submenu);
-    menu.append(group);
+    const countItem = [...menu.querySelectorAll('[role="menuitem"], button, [aria-haspopup]')].find(item =>
+      /^Change folder count\b/i.test((item.getAttribute('aria-label') || item.textContent).trim()));
+    if (countItem) {
+      let entry = countItem;
+      while (entry.parentElement !== menu && !entry.parentElement.matches('[role="group"]')) {
+        entry = entry.parentElement;
+      }
+      entry.after(group);
+    } else {
+      menu.append(group);
+    }
   }
 
   function updateFolderMenu() {

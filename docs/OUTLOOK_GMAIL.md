@@ -45,7 +45,7 @@ The script bolds unread folders and collapsed parents with unread descendants. I
 
 ### Folder visibility
 
-Right-click a folder and open **Visibility** to choose **Show**, **Show if Unread**, or **Hide**. Outlook Web Gmail tweaks saves the preference in this browser. Subfolders inherit their parent’s setting until you choose a different one. Select **Use parent setting** to restore inheritance.
+Right-click a folder and open **Visibility** below **Change folder count** to choose **Show**, **Show if Unread**, or **Hide**. Outlook Web Gmail tweaks saves the preference in this browser. Subfolders inherit their parent’s setting until you choose a different one. Select **Use parent setting** to restore inheritance.
 
 - **Show** keeps the branch visible.
 - **Show if Unread** shows the branch when the folder or any descendant has unread mail.

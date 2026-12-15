@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.21
+// @version      0.5.22
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -39,6 +39,7 @@
   const folderSelector = '[data-folder-name], [data-folder-id], [role="treeitem"], [title*=" item"], [aria-label*=" item"]';
   const unreadAttribute = 'data-outlook-gmail-unread';
   const hiddenAttribute = 'data-outlook-gmail-hidden-folder';
+  const rolloutRowSelector = '.outlook-gmail-rollout-row';
   const folderLabel = /^(.*?)\s+[-–—]\s+[\d,.\s]+ items?(?:\s*\(([\d,.\s]+) unread\))?\s*$/i;
   const visibilityStorageKey = 'outlook-gmail.folder-visibility';
   const visibilityChoices = new Map([['show', 'Show'], ['unread', 'Show if Unread'], ['hide', 'Hide']]);
@@ -94,7 +95,7 @@
       display: none !important;
     }
 
-    .outlook-gmail-rollout button, .outlook-gmail-visibility button {
+    .outlook-gmail-rollout .outlook-gmail-more, .outlook-gmail-visibility button {
       background: transparent;
       border: 0;
       border-radius: 4px;
@@ -110,7 +111,7 @@
       border-block-start: 1px solid var(--colorNeutralStroke2, color-mix(in srgb, currentColor 16%, transparent));
     }
 
-    .outlook-gmail-rollout .outlook-gmail-more, .outlook-gmail-rollout-folder {
+    .outlook-gmail-rollout .outlook-gmail-more {
       display: grid;
       grid-template-columns: 24px minmax(0, 1fr);
       align-items: center;
@@ -134,33 +135,8 @@
     }
 
     .outlook-gmail-rollout-row {
-      position: relative;
-      display: flex;
-      padding-inline-start: var(--outlook-gmail-folder-indent, 0px);
-    }
-
-    .outlook-gmail-rollout-folder {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .outlook-gmail-rollout-folder span:last-child {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .outlook-gmail-rollout-folder svg {
-      justify-self: center;
-      width: 16px;
-      height: 16px;
-    }
-
-    .outlook-gmail-rollout-expand {
-      position: absolute;
-      inset-inline-start: calc(var(--outlook-gmail-label-start) - 44px + var(--outlook-gmail-folder-indent, 0px));
-      width: 20px;
-      height: 32px;
+      box-sizing: border-box;
+      margin-inline-start: var(--outlook-gmail-folder-indent, 0px);
     }
 
     .outlook-gmail-visibility button {
@@ -171,7 +147,7 @@
       width: 100%;
     }
 
-    .outlook-gmail-rollout button:hover, .outlook-gmail-visibility button:hover {
+    .outlook-gmail-rollout .outlook-gmail-more:hover, .outlook-gmail-visibility button:hover {
       background: var(--colorNeutralBackground1Hover, color-mix(in srgb, currentColor 10%, transparent));
     }
 
@@ -546,6 +522,7 @@
   }
 
   function readFolder(row) {
+    if (row.closest(rolloutRowSelector)) return null;
     const details = [row.getAttribute('aria-label'), row.getAttribute('title')]
       .map(value => value?.match(folderLabel)).find(Boolean);
     if (!details) return null;
@@ -555,9 +532,16 @@
       .find(element => element.textContent.trim() === name && !element.closest('[aria-hidden="true"]')) || row;
     const level = Number(row.getAttribute('aria-level'));
     const position = label.getBoundingClientRect();
-    const indent = getComputedStyle(label).direction === 'rtl' ? -position.right : position.left;
-    if (position.width > 0) folderPositions.set(row, indent);
-    const knownIndent = folderPositions.get(row);
+    if (position.width > 0) {
+      const rtl = getComputedStyle(label).direction === 'rtl';
+      const rowBounds = row.getBoundingClientRect();
+      const navigationBounds = row.closest(navigationSelector).getBoundingClientRect();
+      folderPositions.set(row, {
+        indent: rtl ? -position.right : position.left,
+        start: rtl ? navigationBounds.right - rowBounds.right : rowBounds.left - navigationBounds.left,
+      });
+    }
+    const knownPosition = folderPositions.get(row);
     const expansion = row.getAttribute('aria-expanded') ||
       row.querySelector(':scope > [aria-expanded], :scope > * > button[aria-expanded]')?.getAttribute('aria-expanded');
 
@@ -567,8 +551,9 @@
       name,
       identity: row.getAttribute('data-folder-id') || name,
       level,
-      indent: knownIndent,
-      laidOut: knownIndent !== undefined,
+      indent: knownPosition?.indent,
+      start: knownPosition?.start,
+      laidOut: Boolean(knownPosition),
       expanded: expansion,
       unread: /[1-9]/.test(details[2] || ''),
       children: [],
@@ -660,50 +645,68 @@
       const offset = getComputedStyle(section).direction === 'rtl' ? bounds.right - name.right : name.left - bounds.left;
       if (offset >= 24 && offset <= 100) section.style.setProperty('--outlook-gmail-label-start', `${offset}px`);
     }
-    updateRolloutRows(controls, shown ? hiddenFolders : []);
+    updateRolloutRows(controls, shown ? hiddenFolders : [], navigation);
   }
 
-  function createRolloutRow(source) {
-    const wrapper = document.createElement('div');
-    wrapper.className = 'outlook-gmail-rollout-row';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'outlook-gmail-rollout-folder';
-    const icon = [...source.querySelectorAll('svg')].find(svg =>
-      !svg.closest('button, [role="button"]'))?.cloneNode(true) || document.createElement('span');
-    icon.removeAttribute('id');
-    icon.setAttribute('aria-hidden', 'true');
-    for (const element of icon.querySelectorAll('[id]')) element.removeAttribute('id');
-    const label = document.createElement('span');
-    button.append(icon, label);
-    button.addEventListener('click', () => source.click());
-    button.addEventListener('contextmenu', event => {
+  function cloneRolloutRow(source) {
+    // Keep Outlook's row mounted for React and reuse its complete visual tree below More.
+    const clone = source.cloneNode(true);
+    const controlSelector = 'button, [role="button"], a';
+    const controls = [...clone.querySelectorAll(controlSelector)];
+    clone.removeAttribute(hiddenAttribute);
+    clone.removeAttribute('id');
+    clone.removeAttribute('data-tabster');
+    clone.removeAttribute('draggable');
+    for (const element of clone.querySelectorAll('[id]')) element.removeAttribute('id');
+    for (const nested of clone.querySelectorAll(folderSelector)) {
+      if ([nested.getAttribute('aria-label'), nested.title].some(label => label && folderLabel.test(label))) nested.remove();
+    }
+    if (!clone.hasAttribute('role')) clone.setAttribute('role', 'treeitem');
+    clone.tabIndex = 0;
+
+    clone.addEventListener('click', event => {
+      const control = event.target.closest(controlSelector);
+      const index = controls.indexOf(control);
       event.preventDefault();
-      source.dispatchEvent(new MouseEvent('contextmenu', {
-        bubbles: true, cancelable: true, button: 2, clientX: event.clientX, clientY: event.clientY,
-      }));
+      event.stopPropagation();
+      if (index === -1) source.click();
+      else source.querySelectorAll(controlSelector)[index]?.click();
     });
-    button.addEventListener('keydown', event => {
-      if (event.key !== 'ContextMenu' && (event.key !== 'F10' || !event.shiftKey)) return;
+    const openContextMenu = (x, y) => source.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y,
+    }));
+    clone.addEventListener('contextmenu', event => {
       event.preventDefault();
-      const bounds = button.getBoundingClientRect();
-      source.dispatchEvent(new MouseEvent('contextmenu', {
-        bubbles: true, cancelable: true, button: 2, clientX: bounds.left, clientY: bounds.bottom,
-      }));
+      event.stopPropagation();
+      openContextMenu(event.clientX, event.clientY);
     });
-    const expand = document.createElement('button');
-    expand.type = 'button';
-    expand.className = 'outlook-gmail-rollout-expand';
-    expand.addEventListener('click', () => {
-      const toggle = source.querySelector('button[aria-expanded], button[aria-label^="Expand" i], button[aria-label^="Collapse" i]') ||
-        source.querySelector('button');
-      toggle?.click();
+    clone.addEventListener('keydown', event => {
+      if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const bounds = clone.getBoundingClientRect();
+        openContextMenu(bounds.left, bounds.bottom);
+      } else if (event.target === clone && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) source.click();
+      } else if (event.target === clone) {
+        const rtl = getComputedStyle(clone).direction === 'rtl';
+        const expansion = clone.getAttribute('aria-expanded');
+        const shouldToggle = (expansion === 'false' && event.key === (rtl ? 'ArrowLeft' : 'ArrowRight')) ||
+          (expansion === 'true' && event.key === (rtl ? 'ArrowRight' : 'ArrowLeft'));
+        const toggle = shouldToggle && source.querySelector('button[aria-expanded], button[aria-label^="Expand" i], button[aria-label^="Collapse" i], button[aria-hidden="true"]');
+        if (toggle) {
+          event.preventDefault();
+          event.stopPropagation();
+          toggle.click();
+        }
+      }
     });
-    wrapper.append(button, expand);
-    return { wrapper, button, label, expand };
+    return clone;
   }
 
-  function updateRolloutRows({ rows, list }, folders) {
+  function updateRolloutRows({ rows, list }, folders, navigation) {
     const sources = new Set(folders.map(folder => folder.row));
     for (const [source, row] of rows) {
       if (sources.has(source)) continue;
@@ -711,25 +714,34 @@
       rows.delete(source);
     }
 
+    if (!folders.length) return;
+    const rtl = getComputedStyle(list).direction === 'rtl';
+    const listBounds = list.getBoundingClientRect();
+    const navigationBounds = navigation.getBoundingClientRect();
+    const start = rtl ? navigationBounds.right - listBounds.right : listBounds.left - navigationBounds.left;
     let previous = null;
     for (const folder of folders) {
-      const row = rows.get(folder.row) || createRolloutRow(folder.row);
-      rows.set(folder.row, row);
-      if (row.label.textContent !== folder.name) row.label.textContent = folder.name;
-      row.label.toggleAttribute(unreadAttribute, folder.label.hasAttribute(unreadAttribute));
-      row.button.setAttribute('aria-current', folder.row.getAttribute('aria-selected') === 'true' ? 'true' : 'false');
-      row.wrapper.style.setProperty('--outlook-gmail-folder-indent', `${Math.max(0, folder.level - 1) * 16}px`);
-      row.expand.hidden = !folder.expanded;
-      if (folder.expanded) {
-        const expanded = folder.expanded === 'true';
-        const text = expanded ? '▾' : '▸';
-        if (row.expand.textContent !== text) row.expand.textContent = text;
-        const label = `${expanded ? 'Collapse' : 'Expand'} ${folder.name}`;
-        if (row.expand.getAttribute('aria-label') !== label) row.expand.setAttribute('aria-label', label);
-        if (row.expand.getAttribute('aria-expanded') !== String(expanded)) row.expand.setAttribute('aria-expanded', String(expanded));
+      let row = rows.get(folder.row);
+      if (!row) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'outlook-gmail-rollout-row';
+        row = { wrapper };
+        rows.set(folder.row, row);
+      }
+
+      const indent = `${Math.max(0, (folder.start ?? start) - start)}px`;
+      if (row.wrapper.style.getPropertyValue('--outlook-gmail-folder-indent') !== indent) {
+        row.wrapper.style.setProperty('--outlook-gmail-folder-indent', indent);
+      }
+      const markup = folder.row.outerHTML;
+      const focused = row.wrapper.contains(document.activeElement);
+      if (row.markup !== markup) {
+        row.markup = markup;
+        row.wrapper.replaceChildren(cloneRolloutRow(folder.row));
       }
       const next = previous ? previous.nextElementSibling : list.firstElementChild;
       if (next !== row.wrapper) list.insertBefore(row.wrapper, next);
+      if (focused && !row.wrapper.contains(document.activeElement)) row.wrapper.firstElementChild.focus({ preventScroll: true });
       previous = row.wrapper;
     }
   }
@@ -851,7 +863,7 @@
     }
 
     for (const label of navigation.querySelectorAll(`[${unreadAttribute}]`)) {
-      if (!boldLabels.has(label)) label.removeAttribute(unreadAttribute);
+      if (!boldLabels.has(label) && !label.closest(rolloutRowSelector)) label.removeAttribute(unreadAttribute);
     }
     for (const label of boldLabels) {
       if (!label.hasAttribute(unreadAttribute)) label.setAttribute(unreadAttribute, '');
@@ -1216,6 +1228,8 @@
         messageRowRevisions.set(row, (messageRowRevisions.get(row) || 0) + 1);
         needsUpdate = true;
       } else if (messagePresentationAttributes.has(mutation.attributeName)) {
+        const navigation = element.closest(navigationSelector);
+        if (navigation && folderControls.get(navigation)?.shown && !element.closest('.outlook-gmail-rollout')) needsUpdate = true;
         // Opening or closing a message can reveal existing rows by changing a list wrapper.
         for (const nestedRow of element.querySelectorAll(messageRowSelector)) {
           messageRowRevisions.set(nestedRow, (messageRowRevisions.get(nestedRow) || 0) + 1);

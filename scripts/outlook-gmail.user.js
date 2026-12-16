@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.22
+// @version      0.5.23
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -46,17 +46,25 @@
   const folderKeys = new WeakMap();
   const folderPositions = new WeakMap();
   const folderControls = new WeakMap();
-  const lastChildUnread = new WeakMap();
+  const renderedBranches = new WeakMap();
   const cachedFolders = new Map();
   const cachedFoldersByName = new Map();
   const cachedChildren = new Map();
   const cachedMailboxes = new Set();
   const observedUnread = new Map();
+  const pendingVisibility = new Map();
+  const folderCacheInterval = 15000;
+  const unreadObservationLifetime = 2 * folderCacheInterval;
   let visibility = new Map();
 
   function readVisibility() {
     const saved = JSON.parse(localStorage.getItem(visibilityStorageKey) || '{}');
-    return new Map(Object.entries(saved || {}).filter(([, value]) => visibilityChoices.has(value)));
+    const merged = new Map(Object.entries(saved || {}).filter(([, value]) => visibilityChoices.has(value)));
+    for (const [key, choice] of pendingVisibility) {
+      if (choice === null) merged.delete(key);
+      else merged.set(key, choice);
+    }
+    return merged;
   }
 
   try {
@@ -65,16 +73,23 @@
     // Folder visibility can still be adjusted for the current page.
   }
 
-  function setFolderVisibility(key, choice) {
+  function setFolderVisibility({ keys, writeKeys }, choice) {
+    for (const key of keys) pendingVisibility.set(key, null);
+    if (choice !== 'inherit') {
+      for (const key of writeKeys) pendingVisibility.set(key, choice);
+    }
     try {
       visibility = readVisibility();
     } catch {
       // Use the most recent in-memory settings if storage is unavailable.
+      for (const key of keys) visibility.delete(key);
+      if (choice !== 'inherit') {
+        for (const key of writeKeys) visibility.set(key, choice);
+      }
     }
-    if (choice === 'inherit') visibility.delete(key);
-    else visibility.set(key, choice);
     try {
       localStorage.setItem(visibilityStorageKey, JSON.stringify(Object.fromEntries(visibility)));
+      pendingVisibility.clear();
     } catch {
       // Keep the selection for the current page if saving fails.
     }
@@ -525,7 +540,12 @@
     if (row.closest(rolloutRowSelector)) return null;
     const details = [row.getAttribute('aria-label'), row.getAttribute('title')]
       .map(value => value?.match(folderLabel)).find(Boolean);
-    if (!details) return null;
+    if (!details) {
+      // A row Outlook no longer describes as a folder must remain reachable.
+      row.removeAttribute(hiddenAttribute);
+      folderKeys.delete(row);
+      return null;
+    }
 
     const name = details[1];
     const label = Array.from(row.querySelectorAll('span, [data-folder-label]'))
@@ -750,27 +770,43 @@
     return choice === 'show' || (choice === 'unread' && unread);
   }
 
-  function hasMatchingCachedOverride(folder, unreadParents) {
-    if (!folder.cachedFolder) return false;
-    const seen = new Set();
-    const pending = [{ id: folder.cachedFolder.id, path: folder.path }];
-    while (pending.length) {
-      const { id, path } = pending.pop();
-      if (seen.has(id)) continue;
-      seen.add(id);
-      for (const child of cachedChildren.get(id) || []) {
-        const childPath = [...path, child.displayName];
-        const childChoice = visibility.get(`id:${child.id}`) || visibility.get(JSON.stringify(childPath));
-        const ownUnread = observedUnread.get(child.id)?.unread ?? (child.unreadCount > 0);
-        if (shouldShow(childChoice, ownUnread || unreadParents.has(child.id))) return true;
-        pending.push({ id: child.id, path: childPath });
-      }
+  function visibilityChoice(keys) {
+    return keys.map(key => visibility.get(key)).find(Boolean);
+  }
+
+  function collapsedChildren(cacheId, path, remembered, seen = new Set()) {
+    if (cacheId && seen.has(cacheId)) return { unread: false, override: false };
+    if (cacheId) seen.add(cacheId);
+    const cached = cachedChildren.get(cacheId) || [];
+    const unmatched = new Set(remembered);
+    let unread = false;
+    let override = false;
+    for (const child of cached) {
+      const previous = remembered.find(entry => entry.cacheId === child.id) ||
+        remembered.find(entry => !entry.cacheId && entry.name.toLowerCase() === child.name &&
+          cached.filter(candidate => candidate.name === child.name).length === 1);
+      unmatched.delete(previous);
+      const childPath = [...path, child.displayName];
+      const descendants = collapsedChildren(child.id, childPath, previous?.children || [], seen);
+      const ownUnread = observedUnread.get(child.id)?.unread ?? (child.unreadCount > 0);
+      const childUnread = ownUnread || descendants.unread;
+      const choice = visibilityChoice([...(previous?.keys || []), `id:${child.id}`, JSON.stringify(childPath)]);
+      unread ||= childUnread;
+      override ||= descendants.override || shouldShow(choice, childUnread);
     }
-    return false;
+    for (const child of unmatched) {
+      // Previously matched rows follow the cache when it removes or moves them.
+      if (child.cacheId) continue;
+      const descendants = collapsedChildren(undefined, [...path, child.name], child.children, seen);
+      const childUnread = child.unread || descendants.unread;
+      unread ||= childUnread;
+      override ||= descendants.override || shouldShow(visibilityChoice(child.keys), childUnread);
+    }
+    return { unread, override };
   }
 
   function updateFolders(navigation) {
-    const folders = Array.from(navigation.querySelectorAll(folderSelector), readFolder).filter(Boolean);
+    const folders = Array.from(navigation.querySelectorAll(`${folderSelector}, [${hiddenAttribute}]`), readFolder).filter(Boolean);
     const mailboxes = new Set([navigation, ...navigation.querySelectorAll('[role="tree"], [role="group"]:is([aria-label], [aria-labelledby])')]
       .map(mailboxScope).filter(Boolean));
     const singleMailbox = mailboxes.size === 1 && cachedMailboxes.size === 1;
@@ -802,13 +838,17 @@
       folder.parent = parent;
       folder.tree = tree;
       folder.path = [...(parent?.path || [treeLabel(tree)]), folder.name];
-      const id = folder.row.getAttribute('data-folder-id');
-      folder.key = id ? `id:${id}` : JSON.stringify(folder.path);
-      const inherited = parent?.visibility || 'show';
-      folder.explicitVisibility = visibility.get(folder.key);
-      folder.visibility = folder.explicitVisibility || inherited;
-      folderKeys.set(folder.row, { key: folder.key, inherited: parent ? inherited : null });
       folder.cachedFolder = matchCachedFolder(folder, parent, tree, singleMailbox);
+      const domId = folder.row.getAttribute('data-folder-id');
+      const pathKey = JSON.stringify(folder.path);
+      const domKey = domId && `id:${domId}`;
+      const cacheKey = folder.cachedFolder && `id:${folder.cachedFolder.id}`;
+      const writeKeys = domKey ? (cacheKey ? [cacheKey] : [domKey, pathKey]) : [pathKey];
+      folder.keys = [...new Set([...writeKeys, domKey, pathKey, cacheKey].filter(Boolean))];
+      const inherited = parent?.visibility || 'show';
+      folder.explicitVisibility = visibilityChoice(folder.keys);
+      folder.visibility = folder.explicitVisibility || inherited;
+      folderKeys.set(folder.row, { keys: folder.keys, writeKeys, inherited: parent ? inherited : null });
       ancestors.push(folder);
     }
 
@@ -818,47 +858,32 @@
       if (unread === (cachedFolder.unreadCount > 0)) {
         observedUnread.delete(cachedFolder.id);
       } else {
-        observedUnread.set(cachedFolder.id, { unread, cachedCount: cachedFolder.unreadCount });
-      }
-    }
-    const cachedUnreadParents = new Set();
-    for (const folder of cachedFolders.values()) {
-      if (!(observedUnread.get(folder.id)?.unread ?? (folder.unreadCount > 0))) continue;
-      let parentId = folder.parentId;
-      while (parentId && !cachedUnreadParents.has(parentId)) {
-        cachedUnreadParents.add(parentId);
-        parentId = cachedFolders.get(parentId)?.parentId;
+        observedUnread.set(cachedFolder.id, {
+          unread,
+          cachedCount: cachedFolder.unreadCount,
+          expiresAt: performance.now() + unreadObservationLifetime,
+        });
       }
     }
 
     const boldLabels = new Set();
     for (const folder of [...folders].reverse()) {
-      const childUnread = folder.children.some(child => child.subtreeUnread);
-      const previous = lastChildUnread.get(folder.row);
-      const remembered = previous?.identity === folder.identity ? previous : null;
+      const previous = renderedBranches.get(folder.row);
+      const remembered = previous?.identity === folder.identity ? previous.children : [];
       const collapsed = folder.expanded === 'false' ||
-        (!folder.expanded && remembered?.hasChildren && !folder.children.length);
+        (!folder.expanded && remembered.length > 0 && !folder.children.length);
       const cachedId = folder.cachedFolder?.id;
-      const hiddenUnread = collapsed && !folder.children.length && (cachedChildren.has(cachedId)
-        ? cachedUnreadParents.has(cachedId)
-        : remembered?.unread);
-      const childOverride = folder.children.some(child => child.matchesOverride) ||
-        (collapsed && !folder.children.length && (cachedChildren.has(cachedId)
-          ? hasMatchingCachedOverride(folder, cachedUnreadParents)
-          : remembered?.childOverride));
-
+      const hidden = collapsed && !folder.children.length ? collapsedChildren(cachedId, folder.path, remembered) : null;
+      const children = hidden ? remembered : folder.children.map(child => child.snapshot);
       if (!collapsed || folder.children.length) {
-        lastChildUnread.set(folder.row, {
-          identity: folder.identity,
-          hasChildren: folder.children.length > 0,
-          unread: childUnread,
-          childOverride,
-        });
+        renderedBranches.set(folder.row, { identity: folder.identity, children });
       }
 
-      folder.subtreeUnread = folder.unread || childUnread || hiddenUnread;
+      const childOverride = hidden?.override || folder.children.some(child => child.matchesOverride);
+      folder.subtreeUnread = folder.unread || hidden?.unread || folder.children.some(child => child.subtreeUnread);
       folder.matchesOverride = shouldShow(folder.explicitVisibility, folder.subtreeUnread) || childOverride;
       folder.matchesVisibility = shouldShow(folder.visibility, folder.subtreeUnread) || childOverride;
+      folder.snapshot = { name: folder.name, keys: folder.keys, cacheId: cachedId, unread: folder.unread, children };
       if (folder.unread || (collapsed && folder.subtreeUnread)) boldLabels.add(folder.label);
     }
 
@@ -991,7 +1016,8 @@
     scheduleUpdate();
   }
 
-  function addVisibilitySubmenu(menu, { key, inherited }) {
+  function addVisibilitySubmenu(menu, folder) {
+    const { keys, inherited } = folder;
     const group = document.createElement('div');
     group.className = 'outlook-gmail-visibility';
     group.setAttribute('role', 'presentation');
@@ -1018,7 +1044,7 @@
     submenu.setAttribute('popover', 'manual');
     submenu.hidden = true;
     let dismissTimer;
-    const current = visibility.get(key) || (inherited ? 'inherit' : 'show');
+    const current = visibilityChoice(keys) || (inherited ? 'inherit' : 'show');
     const choices = [...visibilityChoices];
     if (inherited) choices.push(['inherit', `Use parent setting (${visibilityChoices.get(inherited)})`]);
     const options = [];
@@ -1035,7 +1061,7 @@
       option.setAttribute('aria-checked', String(choice === current));
       option.addEventListener('click', event => {
         event.stopPropagation();
-        setFolderVisibility(key, choice);
+        setFolderVisibility(folder, choice);
         for (const item of options) item.setAttribute('aria-checked', String(item === option));
         closeSubmenu();
         trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
@@ -1132,10 +1158,11 @@
   }
 
   function readFolderDatabase(name) {
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       const opening = indexedDB.open(name);
       opening.onupgradeneeded = () => opening.transaction.abort();
-      opening.onerror = () => resolve([]);
+      opening.onerror = () => reject(opening.error);
+      opening.onblocked = () => reject(new Error('Outlook folder database is blocked'));
       opening.onsuccess = () => {
         const database = opening.result;
         try {
@@ -1145,9 +1172,9 @@
           }
           const request = database.transaction('folders', 'readonly').objectStore('folders').getAll();
           request.onsuccess = () => resolve(request.result);
-          request.onerror = () => resolve([]);
-        } catch {
-          resolve([]);
+          request.onerror = () => reject(request.error);
+        } catch (error) {
+          reject(error);
         } finally {
           database.close();
         }
@@ -1190,12 +1217,15 @@
           cachedChildren.get(folder.parentId).push(folder);
         }
       }
+      const now = performance.now();
       for (const [id, observation] of observedUnread) {
-        if (cachedFolders.get(id)?.unreadCount !== observation.cachedCount) observedUnread.delete(id);
+        if (now >= observation.expiresAt || cachedFolders.get(id)?.unreadCount !== observation.cachedCount) {
+          observedUnread.delete(id);
+        }
       }
       scheduleUpdate();
     } catch {
-      // Keep DOM highlighting available if a browser or Outlook build has no usable cache.
+      // A temporary database failure leaves the last successful snapshot available.
     } finally {
       refreshing = false;
     }
@@ -1270,6 +1300,6 @@
   });
   update();
   refreshFolderCache();
-  window.setInterval(refreshFolderCache, 15000);
+  window.setInterval(refreshFolderCache, folderCacheInterval);
   document.addEventListener('visibilitychange', refreshFolderCache);
 })();

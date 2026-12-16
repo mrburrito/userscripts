@@ -1,0 +1,10 @@
+{
+  "name": "userscripts",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
+  }
+}

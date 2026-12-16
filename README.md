@@ -19,10 +19,13 @@ On iPhone or iPad, select a folder accessible through Files in the Userscripts a
 
 ## Add a script
 
-Copy the template into the installed scripts directory:
+Start with matching names for the installable script, guide, and tests.
 
 ```sh
 cp templates/example.user.js scripts/my-customization.user.js
+cp templates/example.md docs/my-customization.md
+mkdir -p tests/my-customization
+cp templates/example.test.cjs tests/my-customization/smoke.test.cjs
 ```
 
 Then edit the new file:
@@ -32,8 +35,9 @@ Then edit the new file:
 - Add the customization inside the function. `document-end` runs after the initial HTML has been parsed; applications that render later may need a `MutationObserver`.
 - Keep `@grant none` for ordinary DOM changes. If using extension APIs, declare the required grants and check the [Userscripts API documentation](https://github.com/quoid/userscripts#api); APIs differ between managers. Userscripts requires the content context for its `GM` APIs.
 - Increment `@version` when behavior changes.
+- Update the guide and test to describe the script’s behavior, then add a link under **Included scripts**.
 
-Keep directly loaded `.user.js` files at the top level of `scripts/`. Keep documentation, templates, and development tools outside that directory. Scripts must run as standalone browser JavaScript; package imports and TypeScript need to be bundled or compiled first. Userscripts' `@require` supports remote URLs, not local file imports.
+Keep the standalone `.user.js` files directly in `scripts/`, the directory selected in Safari Userscripts. Put guides in `docs/` and group tests under `tests/<script-name>/`. A checkout contains the installable files without a build step or symlinks.
 
 To check syntax if Node.js is installed:
 
@@ -42,6 +46,16 @@ node --check scripts/my-customization.user.js
 ```
 
 Test on the matching website in Safari, including a reload and any relevant navigation within the app.
+
+## Run regression tests
+
+The test suite uses WebKit and synthetic pages. Outlook tests use fictional folders and a local browser database without opening a real mailbox. Node.js and the test dependencies are only needed for development.
+
+```sh
+npm ci
+npx playwright-core install webkit
+npm test
+```
 
 ## Other browsers
 

@@ -15,11 +15,15 @@ function fixture(t) {
   copyFileSync(join(root, 'tools', 'new-userscript.cjs'), join(directory, 'tools', 'new-userscript.cjs'));
   return {
     directory,
-    run: (...args) => spawnSync(process.execPath, [join(directory, 'tools', 'new-userscript.cjs'), ...args], {
-      cwd: tmpdir(),
-      encoding: 'utf8',
-    }),
+    run: (...args) => runGenerator(directory, args),
   };
+}
+
+function runGenerator(directory, args, nodeOptions = []) {
+  return spawnSync(process.execPath, [...nodeOptions, join(directory, 'tools', 'new-userscript.cjs'), ...args], {
+    cwd: tmpdir(),
+    encoding: 'utf8',
+  });
 }
 
 test('creates a standalone userscript and matching guide and test', t => {
@@ -55,4 +59,27 @@ test('rejects path separators and missing names', t => {
   assert.equal(run().status, 1);
   assert.equal(run('../outside').status, 1);
   assert.equal(existsSync(join(directory, 'userscripts')), false);
+});
+
+test('removes both complete and partially written files after a write failure', t => {
+  const { directory, run } = fixture(t);
+  const preload = join(directory, 'fail-write.cjs');
+  writeFileSync(preload, `
+    const fs = require('node:fs');
+    const write = fs.writeFileSync;
+    let writes = 0;
+    fs.writeFileSync = (fd, content) => {
+      if (++writes === 2) {
+        write(fd, 'partial');
+        throw new Error('Simulated write failure');
+      }
+      write(fd, content);
+    };
+  `);
+  const result = runGenerator(directory, ['retryable'], ['--require', preload]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Simulated write failure/);
+  assert.equal(existsSync(join(directory, 'userscripts/retryable.user.js')), false);
+  assert.equal(existsSync(join(directory, 'docs/retryable.md')), false);
+  assert.equal(run('retryable').status, 0);
 });

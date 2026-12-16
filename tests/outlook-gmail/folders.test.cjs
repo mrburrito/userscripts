@@ -104,9 +104,13 @@ async function refreshCache(page) {
   await flush(page);
 }
 
-async function chooseVisibility(page, id, choice) {
+async function openVisibilityMenu(page, id) {
   await page.locator('#' + id).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Visibility', exact: true }).click();
+}
+
+async function chooseVisibility(page, id, choice) {
+  await openVisibilityMenu(page, id);
   await page.getByRole('menuitemradio', { name: choice, exact: true }).click();
   await flush(page);
 }
@@ -244,4 +248,49 @@ test('restores access when an already hidden row loses the expected count format
   await archive.evaluate(row => { row.title = 'Archive'; });
   await archive.waitFor();
   assert.equal(await page.getByRole('button', { name: 'More' }).count(), 0);
+});
+
+test('resolves collapsed preferences by cache ID when Outlook omits the DOM ID and changes name casing', async t => {
+  const reports = { ...readChild, displayName: 'reports' };
+  const page = await openMailbox(t, {
+    children: folder('child', 'Reports', 2, 0).replace('data-folder-id="child"', ''),
+    cache: [parent, reports],
+  });
+  await chooseVisibility(page, 'child', 'Show');
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
+  assert.equal(saved['id:child'], 'show');
+
+  const coldPage = await openMailbox(t, {
+    expanded: false,
+    cache: [parent, reports],
+    choices: { ...saved, 'id:parent': 'hide' },
+  });
+  await coldPage.locator('#parent').waitFor();
+});
+
+test('uses the current folder keys if the cache loads while the visibility menu is open', async t => {
+  const page = await openMailbox(t, { cache: [], choices: { 'id:cached-archive': 'show' } });
+  await openVisibilityMenu(page, 'archive');
+  await page.evaluate(async () => window.fixture.writeCache([
+    { id: 'cached-archive', displayName: 'Archive', UnreadCount: 0 },
+  ]));
+  await refreshCache(page);
+  await page.getByRole('menuitemradio', { name: 'Show if Unread', exact: true }).click();
+  await page.locator('#archive').waitFor({ state: 'hidden' });
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
+  assert.equal(saved['id:cached-archive'], 'unread');
+  assert.equal(saved['id:archive'], undefined);
+});
+
+test('does not transfer remembered children when a row without an ID is reused in another mailbox', async t => {
+  const page = await openMailbox(t, { children: folder('child', 'Beta', 2, 1) });
+  await page.evaluate(() => { document.querySelector('#parent').removeAttribute('data-folder-id'); });
+  await flush(page);
+  await collapse(page);
+  assert.equal(await page.locator('#parent [data-outlook-gmail-unread]').isVisible(), true);
+
+  await page.evaluate(() => {
+    document.querySelector('[role="tree"]').setAttribute('aria-label', 'another@example.test');
+  });
+  await page.locator('#parent [data-outlook-gmail-unread]').waitFor({ state: 'detached' });
 });

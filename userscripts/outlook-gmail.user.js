@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.23
+// @version      0.5.24
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -569,7 +569,6 @@
       row,
       label,
       name,
-      identity: row.getAttribute('data-folder-id') || name,
       level,
       indent: knownPosition?.indent,
       start: knownPosition?.start,
@@ -843,12 +842,13 @@
       const pathKey = JSON.stringify(folder.path);
       const domKey = domId && `id:${domId}`;
       const cacheKey = folder.cachedFolder && `id:${folder.cachedFolder.id}`;
-      const writeKeys = domKey ? (cacheKey ? [cacheKey] : [domKey, pathKey]) : [pathKey];
+      folder.identity = domKey || pathKey;
+      const writeKeys = cacheKey ? [cacheKey] : domKey ? [domKey, pathKey] : [pathKey];
       folder.keys = [...new Set([...writeKeys, domKey, pathKey, cacheKey].filter(Boolean))];
       const inherited = parent?.visibility || 'show';
       folder.explicitVisibility = visibilityChoice(folder.keys);
       folder.visibility = folder.explicitVisibility || inherited;
-      folderKeys.set(folder.row, { keys: folder.keys, writeKeys, inherited: parent ? inherited : null });
+      folderKeys.set(folder.row, { identity: folder.identity, keys: folder.keys, writeKeys, inherited: parent ? inherited : null });
       ancestors.push(folder);
     }
 
@@ -1009,14 +1009,17 @@
     while (row && !folderKeys.has(row)) row = row.parentElement?.closest(folderSelector);
     if (!row?.closest(navigationSelector)) return;
     pendingFolderMenu = {
-      folder: folderKeys.get(row),
+      row,
+      identity: folderKeys.get(row).identity,
       existing: new Set([...document.querySelectorAll(outlookMenuSelector)].filter(menu => menu.getClientRects().length)),
       deadline: performance.now() + 2000,
     };
     scheduleUpdate();
   }
 
-  function addVisibilitySubmenu(menu, folder) {
+  function addVisibilitySubmenu(menu, row, identity) {
+    const folder = folderKeys.get(row);
+    if (!row.isConnected || folder?.identity !== identity) return;
     const { keys, inherited } = folder;
     const group = document.createElement('div');
     group.className = 'outlook-gmail-visibility';
@@ -1061,8 +1064,11 @@
       option.setAttribute('aria-checked', String(choice === current));
       option.addEventListener('click', event => {
         event.stopPropagation();
-        setFolderVisibility(folder, choice);
-        for (const item of options) item.setAttribute('aria-checked', String(item === option));
+        const currentFolder = folderKeys.get(row);
+        if (row.isConnected && currentFolder?.identity === identity) {
+          setFolderVisibility(currentFolder, choice);
+          for (const item of options) item.setAttribute('aria-checked', String(item === option));
+        }
         closeSubmenu();
         trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
       });
@@ -1153,7 +1159,7 @@
       !pendingFolderMenu.existing.has(candidate) && candidate.getClientRects().length &&
       /Create new subfolder|Mark all as read|Remove from Favorites/i.test(candidate.textContent));
     if (!menu) return;
-    addVisibilitySubmenu(menu, pendingFolderMenu.folder);
+    addVisibilitySubmenu(menu, pendingFolderMenu.row, pendingFolderMenu.identity);
     pendingFolderMenu = undefined;
   }
 

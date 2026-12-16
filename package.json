@@ -1,6 +1,9 @@
 {
   "name": "userscripts",
   "private": true,
+  "engines": {
+    "node": "26.x"
+  },
   "scripts": {
     "new:script": "node tools/new-userscript.cjs",
     "test": "node --test tests"

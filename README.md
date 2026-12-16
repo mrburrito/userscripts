@@ -50,7 +50,7 @@ Test on the matching website in Safari, including a reload and any relevant navi
 
 ## Run regression tests
 
-The test suite uses WebKit and synthetic pages. Outlook tests use fictional folders and a local browser database without opening a real mailbox. Node.js and the test dependencies are only needed for development.
+The test suite uses WebKit and synthetic pages. Outlook tests use fictional folders and a local browser database without opening a real mailbox. Use Node.js 26 for development. If you use nvm, run `nvm install` to select the version in `.nvmrc`.
 
 ```sh
 npm ci

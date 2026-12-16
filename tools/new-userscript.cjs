@@ -1,4 +1,4 @@
-const { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } = require('node:fs');
+const { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } = require('node:fs');
 const { dirname, join, resolve } = require('node:path');
 
 const root = resolve(__dirname, '..');
@@ -27,8 +27,13 @@ if (!slug || extra.length || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
 
     for (const { path, content } of outputs) {
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, content, { flag: 'wx' });
+      const file = openSync(path, 'wx');
       written.push(path);
+      try {
+        writeFileSync(file, content);
+      } finally {
+        closeSync(file);
+      }
     }
 
     for (const { target } of outputs) console.log(`Created ${target}`);

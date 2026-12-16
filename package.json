@@ -2,6 +2,7 @@
   "name": "userscripts",
   "private": true,
   "scripts": {
+    "new:script": "node tools/new-userscript.cjs",
     "test": "node --test tests"
   },
   "devDependencies": {

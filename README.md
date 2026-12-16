@@ -6,29 +6,30 @@ Website customizations for Safari's [Userscripts extension](https://apps.apple.c
 
 1. Install Userscripts from the link above.
 2. Enable it in **Safari > Settings > Extensions** and allow access to the websites you want to customize.
-3. Close any Userscripts editor tabs and extension popups, then open the Userscripts macOS app and use **Set Userscripts Directory** to select this repository's `scripts/` folder.
+3. Close any Userscripts editor tabs and extension popups, then open the Userscripts macOS app and use **Set Userscripts Directory** to select this repository's `userscripts/` folder.
 4. Add scripts to that folder, visit a matching website, and check Safari's Userscripts popup to enable the script and script injection. Reload the page after changes.
 
-Templates live outside `scripts/` so examples do not appear as installed scripts. Once configured, changes to files in `scripts/` are reflected in the extension without copying or bundling. Edits, renames, and deletions made through the extension also affect these files, so review `git diff` before committing.
+_Note: Safari Userscripts does not yet support symbolic links (softlinks). Place the actual `.user.js` files in the selected `userscripts/` directory._
+
+Templates live outside `userscripts/` so examples do not appear as installed scripts. Once configured, changes to files in `userscripts/` are reflected in the extension without copying or bundling. Edits, renames, and deletions made through the extension also affect these files, so review `git diff` before committing.
 
 On iPhone or iPad, select a folder accessible through Files in the Userscripts app, place the desired `.user.js` files there, and enable the extension and website permissions in Safari. A Mac checkout is not automatically available on other devices. See the [official setup and directory documentation](https://github.com/quoid/userscripts#usage) for syncing options.
 
 ## Included scripts
 
-- [Outlook Web Gmail tweaks](scripts/outlook-gmail.user.js) brings a Gmail Terminal-inspired layout to Outlook on the web in light and dark mode. It styles read and unread messages, highlights unread folders and collapsed parents, and adds folder visibility and a column header toggle. The [Outlook setup and feature guide](docs/outlook-gmail.md) covers the matching Outlook settings and how to use each feature.
+- [Outlook Web Gmail tweaks](userscripts/outlook-gmail.user.js) brings a Gmail Terminal-inspired layout to Outlook on the web in light and dark mode. It styles read and unread messages, highlights unread folders and collapsed parents, and adds folder visibility and a column header toggle. The [Outlook setup and feature guide](docs/outlook-gmail.md) covers the matching Outlook settings and how to use each feature.
 
 ## Add a script
 
-Start with matching names for the installable script, guide, and tests.
+From the repository root, choose a lowercase name with letters, numbers, and hyphens.
 
 ```sh
-cp templates/example.user.js scripts/my-customization.user.js
-cp templates/example.md docs/my-customization.md
-mkdir -p tests/my-customization
-cp templates/example.test.cjs tests/my-customization/smoke.test.cjs
+npm run new:script -- my-customization
 ```
 
-Then edit the new file:
+This creates `userscripts/my-customization.user.js`, `docs/my-customization.md`, and `tests/my-customization/smoke.test.cjs`. The command leaves existing files intact.
+
+Then customize the generated files:
 
 - Give it a unique `@name` and a meaningful `@description`.
 - Replace the example `@match` with the specific HTTPS website and paths it should run on. Add multiple `@match` lines when needed.
@@ -37,12 +38,12 @@ Then edit the new file:
 - Increment `@version` when behavior changes.
 - Update the guide and test to describe the script’s behavior, then add a link under **Included scripts**.
 
-Keep the standalone `.user.js` files directly in `scripts/`, the directory selected in Safari Userscripts. Put guides in `docs/` and group tests under `tests/<script-name>/`. A checkout contains the installable files without a build step or symlinks.
+Keep the standalone `.user.js` files directly in `userscripts/`, the directory selected in Safari Userscripts. Put guides in `docs/` and group tests under `tests/<script-name>/`. A checkout contains the installable files without a build step or symlinks.
 
 To check syntax if Node.js is installed:
 
 ```sh
-node --check scripts/my-customization.user.js
+node --check userscripts/my-customization.user.js
 ```
 
 Test on the matching website in Safari, including a reload and any relevant navigation within the app.

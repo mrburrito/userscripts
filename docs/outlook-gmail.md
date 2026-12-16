@@ -68,7 +68,7 @@ Open **Settings → General → Accessibility**, choose **Gmail** under **Keyboa
 
 ## Install the userscript
 
-Follow the [Safari Userscripts setup](../README.md#set-up-safari-on-macos) and keep [outlook-gmail.user.js](../scripts/outlook-gmail.user.js) directly in `scripts/`. Open Outlook on the web, enable **Outlook Web Gmail tweaks** in the Safari Userscripts popup, and reload the page. Folder detection and column header controls currently use English Outlook labels.
+Follow the [Safari Userscripts setup](../README.md#set-up-safari-on-macos) and keep [outlook-gmail.user.js](../userscripts/outlook-gmail.user.js) directly in `userscripts/`. Open Outlook on the web, enable **Outlook Web Gmail tweaks** in the Safari Userscripts popup, and reload the page. Folder detection and column header controls currently use English Outlook labels.
 
 ## What the userscript does
 

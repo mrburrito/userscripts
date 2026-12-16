@@ -1,10 +1,10 @@
-# Example customization
+# __SCRIPT_NAME__
 
 Describe the website this script customizes and what people should expect to see.
 
 ## Install
 
-Follow the [Safari Userscripts setup](../README.md#set-up-safari-on-macos) and put the script directly in `scripts/`. Open a matching page, enable the script in Safari’s Userscripts popup, and reload.
+Follow the [Safari Userscripts setup](../README.md#set-up-safari-on-macos) and keep [__SCRIPT_SLUG__.user.js](../userscripts/__SCRIPT_SLUG__.user.js) directly in `userscripts/`. Open a matching page, enable the script in Safari’s Userscripts popup, and reload.
 
 ## Use the script
 

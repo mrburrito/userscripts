@@ -3,7 +3,7 @@ const { resolve } = require('node:path');
 const { after, before, test } = require('node:test');
 const { webkit } = require('playwright-core');
 
-const script = resolve(__dirname, '../../scripts/outlook-gmail.user.js');
+const script = resolve(__dirname, '../../userscripts/outlook-gmail.user.js');
 const url = 'https://outlook.cloud.microsoft/mail/';
 const storageKey = 'outlook-gmail.folder-visibility';
 const parent = { id: 'parent', displayName: 'Projects', UnreadCount: 0 };

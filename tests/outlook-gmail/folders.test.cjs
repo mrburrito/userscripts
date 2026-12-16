@@ -233,8 +233,8 @@ test('retains a legacy DOM ID preference on collapse and saves new choices under
   await chooseVisibility(page, 'different-dom-id', 'Show');
 
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
-  assert.equal(saved['id:child'], 'show');
-  assert.equal(saved['id:different-dom-id'], undefined);
+  assert.equal(saved['id:child'].choice, 'show');
+  assert.equal(saved['id:different-dom-id'].choice, 'show');
   await collapse(page);
   assert.equal(await page.locator('#parent').isVisible(), true);
   const coldPage = await openMailbox(t, { expanded: false, cache: [parent, readChild], choices: saved });
@@ -258,7 +258,7 @@ test('resolves collapsed preferences by cache ID when Outlook omits the DOM ID a
   });
   await chooseVisibility(page, 'child', 'Show');
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
-  assert.equal(saved['id:child'], 'show');
+  assert.equal(saved['id:child'].choice, 'show');
 
   const coldPage = await openMailbox(t, {
     expanded: false,
@@ -278,8 +278,8 @@ test('uses the current folder keys if the cache loads while the visibility menu 
   await page.getByRole('menuitemradio', { name: 'Show if Unread', exact: true }).click();
   await page.locator('#archive').waitFor({ state: 'hidden' });
   const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
-  assert.equal(saved['id:cached-archive'], 'unread');
-  assert.equal(saved['id:archive'], undefined);
+  assert.equal(saved['id:cached-archive'].choice, 'unread');
+  assert.equal(saved['id:archive'].choice, 'unread');
 });
 
 test('does not transfer remembered children when a row without an ID is reused in another mailbox', async t => {
@@ -293,4 +293,64 @@ test('does not transfer remembered children when a row without an ID is reused i
     document.querySelector('[role="tree"]').setAttribute('aria-label', 'another@example.test');
   });
   await page.locator('#parent [data-outlook-gmail-unread]').waitFor({ state: 'detached' });
+});
+
+test('keeps a saved visibility choice when the folder cache is unavailable', async t => {
+  const cachedArchive = { id: 'cached-archive', displayName: 'Archive', UnreadCount: 0 };
+  const page = await openMailbox(t, { cache: [cachedArchive] });
+  await chooseVisibility(page, 'archive', 'Hide');
+  const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
+  assert.equal(saved['id:cached-archive'].choice, 'hide');
+  assert.equal(saved['id:archive'].choice, 'hide');
+  assert.equal(saved[JSON.stringify(['example@example.test', 'Archive'])].choice, 'hide');
+
+  const coldPage = await openMailbox(t, { cache: [], choices: saved });
+  assert.equal(await coldPage.locator('#archive').isHidden(), true);
+  await coldPage.getByRole('button', { name: 'More', exact: true }).click();
+  await coldPage.locator('.outlook-gmail-rollout-row [title^="Archive -"]').click({ button: 'right' });
+  await coldPage.getByRole('menuitem', { name: 'Visibility', exact: true }).click();
+  await coldPage.getByRole('menuitemradio', { name: 'Show', exact: true }).click();
+  await coldPage.locator('#archive').waitFor();
+
+  const updated = await coldPage.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
+  assert.equal(updated['id:cached-archive'].choice, 'show', 'the old cache key follows the edit made without a cache match');
+  await coldPage.evaluate(cached => window.fixture.writeCache([cached]), cachedArchive);
+  await refreshCache(coldPage);
+  assert.equal(await coldPage.locator('#archive').isVisible(), true);
+});
+
+test('keeps hidden folders under More when Outlook adds hover controls to a mailbox label', async t => {
+  const legacyKey = JSON.stringify(['\uE001example@example.test', 'Archive']);
+  const page = await openMailbox(t, { choices: { [legacyKey]: 'hide' } });
+  await page.evaluate(() => {
+    const tree = document.querySelector('[role="tree"]');
+    const label = document.createElement('div');
+    label.id = 'mailbox-label';
+    label.innerHTML = '<button aria-hidden="true">\uE001</button><span>example@example.test</span>';
+    tree.before(label);
+    tree.removeAttribute('aria-label');
+    tree.setAttribute('aria-labelledby', label.id);
+    label.addEventListener('mouseenter', () => {
+      const action = document.createElement('button');
+      action.textContent = '\uE002 Mailbox options';
+      action.setAttribute('aria-hidden', 'true');
+      label.append(action);
+    });
+    label.addEventListener('mouseleave', () => label.lastElementChild.remove());
+    const archive = document.querySelector('#archive');
+    window.fixture.archiveReappeared = false;
+    new MutationObserver(() => {
+      if (!archive.hasAttribute('data-outlook-gmail-hidden-folder')) window.fixture.archiveReappeared = true;
+    }).observe(archive, { attributes: true, attributeFilter: ['data-outlook-gmail-hidden-folder'] });
+  });
+  const archive = page.locator('#archive');
+  assert.equal(await archive.isHidden(), true);
+  await page.locator('#mailbox-label span').hover();
+  await flush(page);
+  assert.equal(await archive.isHidden(), true);
+  assert.equal(await page.getByRole('button', { name: 'More', exact: true }).isVisible(), true);
+  await page.mouse.move(500, 500);
+  await flush(page);
+  assert.equal(await archive.isHidden(), true);
+  assert.equal(await page.evaluate(() => window.fixture.archiveReappeared), false);
 });

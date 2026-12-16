@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Outlook Web Gmail tweaks
 // @namespace    userscripts
-// @version      0.5.24
+// @version      0.5.25
 // @description  Customize folder visibility and simplify the message list in Outlook Web.
 // @match        https://outlook.cloud.microsoft/mail/*
 // @match        https://outlook.office.com/mail/*
@@ -57,12 +57,41 @@
   const unreadObservationLifetime = 2 * folderCacheInterval;
   let visibility = new Map();
 
+  function cleanTreeLabel(label) {
+    return label.replace(/\p{Co}/gu, '').trim();
+  }
+
+  function normalizeVisibilityKey(key) {
+    if (!key.startsWith('[') || !/\p{Co}/u.test(key)) return key;
+    try {
+      const path = JSON.parse(key);
+      if (Array.isArray(path) && typeof path[0] === 'string') {
+        path[0] = cleanTreeLabel(path[0]);
+        return JSON.stringify(path);
+      }
+    } catch {
+      // Ignore malformed paths in old preferences.
+    }
+    return key;
+  }
+
+  function savedChoice(entry) {
+    return typeof entry === 'string' ? entry : entry?.choice;
+  }
+
   function readVisibility() {
     const saved = JSON.parse(localStorage.getItem(visibilityStorageKey) || '{}');
-    const merged = new Map(Object.entries(saved || {}).filter(([, value]) => visibilityChoices.has(value)));
-    for (const [key, choice] of pendingVisibility) {
-      if (choice === null) merged.delete(key);
-      else merged.set(key, choice);
+    const entries = Object.entries(saved || {}).filter(([, entry]) => visibilityChoices.has(savedChoice(entry)));
+    const merged = new Map(entries);
+    for (const [key, entry] of entries) {
+      const normalized = normalizeVisibilityKey(key);
+      if (key === normalized) continue;
+      if (!merged.has(normalized)) merged.set(normalized, entry);
+      merged.delete(key);
+    }
+    for (const [key, entry] of pendingVisibility) {
+      if (entry === null) merged.delete(key);
+      else merged.set(key, entry);
     }
     return merged;
   }
@@ -73,19 +102,26 @@
     // Folder visibility can still be adjusted for the current page.
   }
 
-  function setFolderVisibility({ keys, writeKeys }, choice) {
-    for (const key of keys) pendingVisibility.set(key, null);
-    if (choice !== 'inherit') {
-      for (const key of writeKeys) pendingVisibility.set(key, choice);
-    }
+  function setFolderVisibility({ keys }, choice) {
     try {
       visibility = readVisibility();
     } catch {
       // Use the most recent in-memory settings if storage is unavailable.
-      for (const key of keys) visibility.delete(key);
-      if (choice !== 'inherit') {
-        for (const key of writeKeys) visibility.set(key, choice);
+    }
+    // Keep the cache ID connected to the DOM and path across loads that lack the cache match.
+    const aliases = new Set(keys);
+    for (const key of keys) {
+      const savedAliases = visibility.get(key)?.aliases;
+      if (!Array.isArray(savedAliases)) continue;
+      for (const alias of savedAliases) {
+        if (typeof alias === 'string') aliases.add(normalizeVisibilityKey(alias));
       }
+    }
+    const entry = choice === 'inherit' ? null : { choice, aliases: [...aliases] };
+    for (const key of aliases) {
+      pendingVisibility.set(key, entry);
+      if (entry === null) visibility.delete(key);
+      else visibility.set(key, entry);
     }
     try {
       localStorage.setItem(visibilityStorageKey, JSON.stringify(Object.fromEntries(visibility)));
@@ -580,8 +616,19 @@
   }
 
   function treeLabel(tree) {
+    const explicit = tree.getAttribute('aria-label');
+    if (explicit) return cleanTreeLabel(explicit);
     const labelId = tree.getAttribute('aria-labelledby')?.trim().split(/\s+/)[0];
-    return tree.getAttribute('aria-label')?.trim() || document.getElementById(labelId)?.textContent.trim() || '';
+    const label = labelId && document.getElementById(labelId);
+    if (!label) return '';
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    let text = '';
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const decoration = node.parentElement?.closest('[aria-hidden="true"], button, [role="button"], svg, [data-fui-icon]');
+      if (decoration && decoration !== label && label.contains(decoration)) continue;
+      text += node.textContent;
+    }
+    return cleanTreeLabel(text);
   }
 
   function mailboxScope(tree) {
@@ -770,7 +817,7 @@
   }
 
   function visibilityChoice(keys) {
-    return keys.map(key => visibility.get(key)).find(Boolean);
+    return keys.map(key => savedChoice(visibility.get(key))).find(Boolean);
   }
 
   function collapsedChildren(cacheId, path, remembered, seen = new Set()) {
@@ -843,12 +890,11 @@
       const domKey = domId && `id:${domId}`;
       const cacheKey = folder.cachedFolder && `id:${folder.cachedFolder.id}`;
       folder.identity = domKey || pathKey;
-      const writeKeys = cacheKey ? [cacheKey] : domKey ? [domKey, pathKey] : [pathKey];
-      folder.keys = [...new Set([...writeKeys, domKey, pathKey, cacheKey].filter(Boolean))];
+      folder.keys = [...new Set([cacheKey, domKey, pathKey].filter(Boolean))];
       const inherited = parent?.visibility || 'show';
       folder.explicitVisibility = visibilityChoice(folder.keys);
       folder.visibility = folder.explicitVisibility || inherited;
-      folderKeys.set(folder.row, { identity: folder.identity, keys: folder.keys, writeKeys, inherited: parent ? inherited : null });
+      folderKeys.set(folder.row, { identity: folder.identity, keys: folder.keys, inherited: parent ? inherited : null });
       ancestors.push(folder);
     }
 

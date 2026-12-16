@@ -6,7 +6,8 @@
   },
   "scripts": {
     "new:script": "node tools/new-userscript.cjs",
-    "test": "node --test tests"
+    "test": "node --test tests",
+    "test:init": "playwright-core install webkit"
   },
   "devDependencies": {
     "playwright-core": "1.56.1"

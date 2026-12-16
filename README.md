@@ -54,7 +54,7 @@ The test suite uses WebKit and synthetic pages. Outlook tests use fictional fold
 
 ```sh
 npm ci
-npx playwright-core install webkit
+npm run test:init
 npm test
 ```
 
